@@ -377,11 +377,14 @@ def run_check(  # noqa: PLR0913 - public orchestration API.
     dia_context_files_list = discovered_files_list
     changed_files = {changed_file.path: changed_file for changed_file in changed_files_list}
 
-    result = CheckResult()
-    result.diff_strategy = diff_range.strategy
-    result.diff_completeness = diff_range.completeness
-    result.diff_reason = diff_range.reason
-    result.diff_files = [_changed_file_to_dict(changed_file) for changed_file in discovered_files_list]
+    result = CheckResult(
+        diff_strategy=diff_range.strategy,
+        diff_completeness=diff_range.completeness,
+        diff_reason=diff_range.reason,
+        diff_base_rev=diff_range.base_rev,
+        diff_head_rev=diff_range.head_rev,
+        diff_files=[_changed_file_to_dict(changed_file) for changed_file in discovered_files_list],
+    )
 
     if diff_range.revision_spec is None:
         if configuration.dia:
