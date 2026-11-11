@@ -17,7 +17,7 @@ from docmethis_check.diagnostics import diagnostics_for_file
 from docmethis_check.formatters.github import format as format_github
 from docmethis_check.formatters.json import format as format_json
 from docmethis_check.formatters.text import format as format_text
-from docmethis_check.models import CheckEntry, CheckResult, CheckSummary, SymbolKind
+from docmethis_check.models import CheckResult, CheckSummary, SymbolKind
 from docmethis_check.runner import run_check
 
 if TYPE_CHECKING:
@@ -251,19 +251,14 @@ def test_check_3012_survives_regression_filter_when_behavior_changes(tmp_path: P
 
 
 def test_check_3012_is_rendered_by_all_current_output_formats(tmp_path: Path) -> None:
-    """The new check-only code survives the JSON, GitHub, and text formatters."""
-    entry = CheckEntry(
-        severity="warning",
-        code="DMT-3013",
-        symbol="module.fail",
-        file="module.py",
-        line_start=4,
-        col_start=1,
-        message="No normal return path is detected for function annotated 'int'.",
-        expected="int",
-        observed="proven_absent",
-        error_type="NormalReturnPathAbsent",
+    """The emitted diagnostic carries conditional remediation advice into every output format."""
+    entries, _keys = diagnostics_for_file(
+        'def fail() -> int:\n    """Fail intentionally."""\n    raise RuntimeError()\n',
+        tmp_path / "module.py",
+        tmp_path,
+        CheckConfig(symbol_kinds=frozenset({SymbolKind.FUNCTION})),
     )
+    entry = next(entry for entry in entries if entry.code == "DMT-3013")
     result = CheckResult(checks=[entry], summary=CheckSummary(warning_count=1), checked_files=["module.py"])
     json_path = tmp_path / "report.json"
     github_path = tmp_path / "annotations.txt"
@@ -278,8 +273,15 @@ def test_check_3012_is_rendered_by_all_current_output_formats(tmp_path: Path) ->
     assert check["code"] == "DMT-3013"
     assert check["expected"] == "int"
     assert check["observed"] == "proven_absent"
+    message = (
+        "No normal return path is detected for function annotated 'int'. "
+        "If intentional, consider using typing.Never or typing.NoReturn; otherwise, check for a missing return path."
+    )
+    assert check["message"] == message
     assert "title=DMT-3013" in github_path.read_text(encoding="utf-8")
+    assert message in github_path.read_text(encoding="utf-8")
     assert "DMT-3013" in text_path.read_text(encoding="utf-8")
+    assert message in text_path.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(

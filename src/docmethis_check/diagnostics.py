@@ -100,7 +100,10 @@ _MESSAGE_CLASS_WITHOUT_SUMMARY = "Class docstring '{qualified_name}' has no usab
 _MESSAGE_MODULE_WITHOUT_SUMMARY = "Module docstring '{module_name}' has no usable summary"
 _MESSAGE_UNDOCUMENTED_CLASS_EXCEPTION = "Exception exposed by class methods is not documented in class Raises: {exception_type}"
 _MESSAGE_MISSING_RETURNS_SECTION = "Return is not documented (type '{type_str}')"
-_MESSAGE_NO_NORMAL_RETURN_PATH = "No normal return path is detected for function annotated '{annotation}'."
+_MESSAGE_NO_NORMAL_RETURN_PATH = (
+    "No normal return path is detected for function annotated '{annotation}'. "
+    "If intentional, consider using typing.Never or typing.NoReturn; otherwise, check for a missing return path."
+)
 _MESSAGE_IGNORED_INTERNAL_VERIFY = "Internal verification diagnostic ignored by docmethis_check: %s"
 
 _DOWNSTREAM_DIAGNOSTICS_BY_SECTION: dict[str, frozenset[str]] = {
