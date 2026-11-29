@@ -175,8 +175,10 @@ found. This decision happens before Check has a usable range for the push.
   useful local approximation, but the result is marked `partial` because it
   may not represent the whole push.
 - `warn`: emit a no-reliable-base warning and skip direct and DIA analysis
-  rather than inventing a range. The result has no complete diff scope. It
-  exits `0` by default and `1` when `fail-on-warning` is enabled.
+  rather than inventing a range. It exits `0` even when `fail-on-warning` is
+  enabled. The annotation remains visible, the text status is `WARN` with an
+  analysis-skipped message, and JSON retains `diff.completeness = "none"` with
+  zero performed checks. Select `fail` to block when the base is unavailable.
 
 Use `base-ref` when a reliable reference is available. Do not use
 `on-missing-base` for this situation: that option applies only after a valid
@@ -345,17 +347,18 @@ errors. The default override map is empty.
 
 ### `fail-on-warning`
 
-Make warnings fail the check. Without this option, warnings are still emitted
-and counted, but they do not change the exit status. Errors and source analysis
-failures remain blocking regardless of this setting.
+Make warning diagnostics fail the check. Without this option, warning diagnostics
+are still emitted and counted, but they do not change the exit status. Errors
+and source analysis failures remain blocking regardless of this setting.
 
 The default is not to fail on warnings. Use `no-fail-on-warning` to explicitly
 keep warnings non-blocking when a project configuration enables the policy.
 
 This option is useful for a strict CI gate, while leaving it disabled is useful
 when a team wants to see new warnings before making them release-blocking. The
-synthetic warning emitted by `on-nonlinear-push-without-base = "warn"` follows
-the same policy.
+operational warning emitted by `on-nonlinear-push-without-base = "warn"` remains
+non-blocking and is not counted as a diagnostic. Use the separate `fail` policy
+when the inability to analyze a push must block CI.
 
 ### `include-visibility`
 
@@ -476,11 +479,13 @@ available as DIA context. The default is empty.
 The check returns:
 
 - `0`: the check completed without blocking findings; tolerated warnings may
-  still have been emitted.
+  still have been emitted, or analysis was explicitly skipped by the Git-base
+  `warn` policy. A skipped analysis is reported as such rather than as a
+  successful validation.
 - `1`: error diagnostics or source-analysis failures were found, or at least
-  one warning was emitted while `fail-on-warning` was enabled.
+  one warning diagnostic was emitted while `fail-on-warning` was enabled.
 - `2`: command-line, Action, or TOML validation failed, Git scope could not be
   resolved, output could not be written, or another execution error occurred.
 
-Use `fail-on-warning` when warnings should be treated as blocking. Output and
-verbosity options do not change the exit status.
+Use `fail-on-warning` when warning diagnostics should be treated as blocking.
+Output and verbosity options do not change the exit status.

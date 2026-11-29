@@ -219,7 +219,7 @@ class CheckConfig:
     Attributes
     ----------
     fail_on_warning : bool
-        Whether to treat warnings as failures.
+        Whether to treat warning diagnostics as failures.
     include_visibility : frozenset[Visibility]
         Visibilities included in the check.
     symbol_kinds : frozenset[SymbolKind]
@@ -401,9 +401,8 @@ def load_check_config(  # noqa: C901, PLR0912, PLR0913
         The root directory of the project, specified as a string or a Path object, from which the `pyproject.toml` file is located
         and loaded to initialize the configuration.
     fail_on_warning : bool | None = None
-        Whether to treat warnings as failures. When set to True, any warnings encountered during checks will cause the process to
-        fail. When set to False, warnings are reported but do not cause failure. When None, the value from the configuration file
-        is used.
+        Whether to treat warning diagnostics as failures. True makes warning diagnostics blocking; False reports them without
+        failing. None uses the configuration file value. Git-base handling follows its separate explicit policy.
     include_visibility : frozenset[Visibility] | None = None
         A frozenset of Visibility enum members specifying which symbol visibilities to include during checks. When provided, this
         overrides the corresponding value loaded from `pyproject.toml`. If None, the configuration falls back to the value defined

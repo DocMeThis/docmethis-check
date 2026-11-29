@@ -87,7 +87,7 @@ def format(  # noqa: A001, PLR0913
     file : str | None = None
         Output file path; stdout is used when omitted.
     fail_on_warning : bool = False
-        Whether warnings make the displayed status ``FAIL``.
+        Whether diagnostic warnings make the displayed status ``FAIL``.
     project_root : Path | None = None
         Project root used to display absolute entry paths relatively.
     verbose : bool = False
@@ -119,7 +119,9 @@ def format(  # noqa: A001, PLR0913
 
     if result.summary.warning_count == 0 and result.summary.error_count == 0:
         message = "No documentation issues found."
-        if result.analysis_errors:
+        if result.diff_completeness == "none":
+            message = "Analysis skipped: no reliable Git base or common ancestor could be determined."
+        elif result.analysis_errors:
             message = "No documentation issues found in checked files."
         lines.append(message)
     else:
@@ -821,17 +823,17 @@ def _status(result: CheckResult, *, fail_on_warning: bool) -> str:
     result : CheckResult
         Check result whose diagnostics and analysis errors determine the status.
     fail_on_warning : bool
-        Whether warnings should produce a failing status.
+        Whether diagnostic warnings should produce a failing status.
 
     Returns
     -------
     str
-        ``FAIL``, ``WARN``, or ``PASS``.
+        ``FAIL``, ``WARN``, or ``PASS``. An unresolved diff is displayed as ``WARN`` when no blocking findings are present.
 
     """
     if result.analysis_errors or result.summary.error_count or (fail_on_warning and result.summary.warning_count):
         return "FAIL"
-    if result.summary.warning_count:
+    if result.summary.warning_count or result.diff_completeness == "none":
         return "WARN"
     return "PASS"
 

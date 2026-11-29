@@ -263,8 +263,10 @@ context:
 
 Check does not fetch `base-ref` or deepen repository history. The `warn` policy
 emits a no-reliable-base warning and skips direct and DIA analysis rather than
-inventing a range. It is non-blocking by default and returns `1` when
-`fail-on-warning` is enabled.
+inventing a range. It returns `0` even when `fail-on-warning` is enabled: that
+option applies to warning diagnostics. The report retains the unresolved diff
+metadata and zero performed checks; the text status is `WARN` with an explicit
+analysis-skipped message. Select `fail` to make an unavailable Git base blocking.
 
 `on-missing-base` does not make an invalid Git range usable. A missing or
 invalid revision fails while the diff is being resolved, before base snapshot
@@ -387,7 +389,7 @@ Select it with `--format json`; it contains:
 The CLI can emit text or JSON on stdout. `--json-output-file` and
 `--github-output-file` remain explicit file channels and suppress stdout. Exit
 codes are `0` for a policy with no blockers, `1` for error diagnostics,
-source-analysis failures, or warnings made blocking by `fail-on-warning`, and
+source-analysis failures, or warning diagnostics made blocking by `fail-on-warning`, and
 `2` for invocation, configuration, Git, output, or other execution errors.
 
 Check writes `.docmethis_cache.json` by default to speed up extraction. The
