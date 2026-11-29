@@ -7,7 +7,7 @@ inputs:
     required: false
     default: "."
   fail-on-warning:
-    description: "Fail the check when at least one warning is emitted. true/false forces a value; empty uses the default."
+    description: "Fail the check when at least one warning diagnostic is emitted. true/false forces a value; empty uses the default."
     required: false
   include-visibility:
     description: "Visibilities to check, comma-separated"
@@ -25,7 +25,7 @@ inputs:
     description: "Behavior when a changed file's base Git snapshot is unavailable after diff resolution: emit_all or fail. Empty uses the default."
     required: false
   on-nonlinear-push-without-base:
-    description: "Behavior for a non-linear push without a configured base-ref: fail, head_commit, or warn. Empty uses the default."
+    description: "Behavior for a non-linear push without a reliable base: fail, head_commit, or warn. warn skips analysis without failing. Empty uses the default."
     required: false
   check-mode:
     description: "Check mode: regression or catchup. Empty uses the default (regression)."

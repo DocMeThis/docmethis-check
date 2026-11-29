@@ -222,15 +222,36 @@ def test_nonlinear_push_head_commit_rejects_root_commit(monkeypatch: pytest.Monk
         )
 
 
-@pytest.mark.parametrize(("fail_on_warning", "expected_code"), [(True, 1), (False, 0)])
+@pytest.mark.parametrize("provider", ["github", "gitlab"])
+@pytest.mark.parametrize("fail_on_warning", [True, False])
+@pytest.mark.parametrize("dia", [True, False])
 def test_missing_ancestor_warn_produces_annotations_and_json(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
+    *,
+    provider: str,
     fail_on_warning: bool,
-    expected_code: int,
+    dia: bool,
 ) -> None:
-    """The warn mode is exposed consistently and obeys fail-on-warning."""
+    """An unresolved diff stays visible and non-blocking without inventing a diagnostic.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture supplying an isolated CI event and preventing extraction.
+    tmp_path : Path
+        Temporary repository with disjoint histories.
+    capsys : pytest.CaptureFixture[str]
+        Fixture capturing the text report.
+    provider : str
+        CI provider whose push variables are simulated.
+    fail_on_warning : bool
+        Whether genuine warning diagnostics would be blocking.
+    dia : bool
+        Whether documentation impact analysis is enabled.
+
+    """
     _initialize_repository(tmp_path)
     module = tmp_path / "module.py"
     module.write_text("x = 1\n", encoding="utf-8")
@@ -241,10 +262,15 @@ def test_missing_ancestor_warn_produces_annotations_and_json(
     module.write_text("x = 2\n", encoding="utf-8")
     new_sha = _commit(tmp_path, "new root")
 
-    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
-    monkeypatch.setenv("GITHUB_BEFORE_SHA", previous_sha)
-    monkeypatch.setenv("GITHUB_SHA", new_sha)
-    monkeypatch.setenv("GITHUB_REF_NAME", "new-root")
+    if provider == "github":
+        monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+        monkeypatch.setenv("GITHUB_BEFORE_SHA", previous_sha)
+        monkeypatch.setenv("GITHUB_SHA", new_sha)
+        monkeypatch.setenv("GITHUB_REF_NAME", "new-root")
+    else:
+        monkeypatch.setenv("CI_COMMIT_BEFORE_SHA", previous_sha)
+        monkeypatch.setenv("CI_COMMIT_SHA", new_sha)
+        monkeypatch.setenv("CI_COMMIT_BRANCH", "new-root")
     monkeypatch.setattr(
         runner,
         "analyze_project",
@@ -261,6 +287,7 @@ def test_missing_ancestor_warn_produces_annotations_and_json(
         str(report),
         "--on-nonlinear-push-without-base",
         "warn",
+        "--dia" if dia else "--no-dia",
     ]
     if fail_on_warning:
         args.append("--fail-on-warning")
@@ -268,22 +295,113 @@ def test_missing_ancestor_warn_produces_annotations_and_json(
 
     output = annotations.read_text(encoding="utf-8")
     data = json.loads(report.read_text(encoding="utf-8"))
-    assert code == expected_code
+    assert code == 0
     assert "::warning title=DocMeThis inconclusive diff::" in output
     assert data["diff"] == {
-        "strategy": "github_no_reliable_base",
+        "strategy": f"{provider}_no_reliable_base",
         "completeness": "none",
         "reason": "nonlinear_push_without_base",
     }
-    assert data["summary"]["checks"]["warning"] == 1
-    assert data["summary"]["checks"]["total"] == 1
+    assert data["summary"]["checks"] == {"pass": 0, "warning": 0, "error": 0, "total": 0}
+    assert data["summary"]["checked_files"] == 0
     assert data["checks"] == []
+    if dia:
+        assert data["impact_analysis"]["completeness"] == "inconclusive"
+    else:
+        assert "impact_analysis" not in data
 
-    text_args = [str(tmp_path), "--on-nonlinear-push-without-base", "warn"]
+    text_args = [str(tmp_path), "--on-nonlinear-push-without-base", "warn", "--dia" if dia else "--no-dia"]
     if fail_on_warning:
         text_args.append("--fail-on-warning")
-    assert cli.main(text_args) == expected_code
-    assert "1 warning" in capsys.readouterr().out
+    assert cli.main(text_args) == 0
+    text = capsys.readouterr().out
+    assert "DocMeThis Check — WARN" in text
+    assert "Analysis skipped:" in text
+    assert "0 checks" in text
+    assert "No documentation issues found" not in text
+    assert "1 warning" not in text
+
+
+@pytest.mark.parametrize("fail_on_warning", [True, False])
+def test_missing_ancestor_fail_remains_blocking(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    fail_on_warning: bool,
+) -> None:
+    """The explicit fail policy rejects an unresolved diff independently of diagnostic warning policy.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture supplying a push whose previous commit is unavailable.
+    tmp_path : Path
+        Temporary Git repository.
+    capsys : pytest.CaptureFixture[str]
+        Fixture capturing the CLI error.
+    fail_on_warning : bool
+        Whether warning diagnostics would also be blocking.
+
+    """
+    _initialize_repository(tmp_path)
+    (tmp_path / "module.py").write_text("x = 1\n", encoding="utf-8")
+    head_sha = _commit(tmp_path, "head")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("GITHUB_BEFORE_SHA", "1" * 40)
+    monkeypatch.setenv("GITHUB_SHA", head_sha)
+    monkeypatch.setenv("GITHUB_REF_NAME", "main")
+    args = [str(tmp_path), "--on-nonlinear-push-without-base", "fail"]
+    args.append("--fail-on-warning" if fail_on_warning else "--no-fail-on-warning")
+
+    assert cli.main(args) == 2
+    assert "no reliable diff base" in capsys.readouterr().err
+
+
+def test_real_diagnostic_warning_still_obeys_fail_on_warning(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """A valid push still blocks on an extracted DMT warning when fail-on-warning is enabled.
+
+    Parameters
+    ----------
+    monkeypatch : pytest.MonkeyPatch
+        Fixture supplying a linear push with a reliable base.
+    tmp_path : Path
+        Temporary project whose function loses its Returns documentation.
+
+    """
+    _initialize_repository(tmp_path)
+    (tmp_path / "pyproject.toml").write_text('[tool.docmethis.check.severity]\n"DMT-3001" = "warning"\n', encoding="utf-8")
+    module = tmp_path / "module.py"
+    module.write_text(
+        'def operation() -> int:\n    """Return a value.\n\n    Returns\n    -------\n'
+        '    int\n        Produced value.\n    """\n    return 1\n',
+        encoding="utf-8",
+    )
+    previous_sha = _commit(tmp_path, "documented return")
+    module.write_text('def operation() -> int:\n    """Return a value."""\n    return 1\n', encoding="utf-8")
+    head_sha = _commit(tmp_path, "missing return documentation")
+    monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
+    monkeypatch.setenv("GITHUB_BEFORE_SHA", previous_sha)
+    monkeypatch.setenv("GITHUB_SHA", head_sha)
+    monkeypatch.setenv("GITHUB_REF_NAME", "main")
+    report = tmp_path / "report.json"
+    args = [
+        str(tmp_path),
+        "--profile",
+        "standard",
+        "--no-dia",
+        "--no-cache",
+        "--on-nonlinear-push-without-base",
+        "warn",
+        "--json-output-file",
+        str(report),
+    ]
+
+    for flag, expected_code in (("--fail-on-warning", 1), ("--no-fail-on-warning", 0)):
+        assert cli.main([*args, flag]) == expected_code
+        data = json.loads(report.read_text(encoding="utf-8"))
+        assert data["diff"]["completeness"] == "complete"
+        assert data["summary"]["checks"]["warning"] == 1
+        assert [(check["code"], check["severity"]) for check in data["checks"]] == [("DMT-3001", "warning")]
 
 
 def test_inaccessible_json_report_returns_cli_error(

@@ -168,13 +168,13 @@ def create_parser() -> argparse.ArgumentParser:
         dest="fail_on_warning",
         action="store_true",
         default=None,
-        help="Fail the check if at least one warning is emitted (default: false)",
+        help="Fail the check if at least one warning diagnostic is emitted (default: false)",
     )
     warning_group.add_argument(
         "--no-fail-on-warning",
         dest="fail_on_warning",
         action="store_false",
-        help="Do not fail on warnings, even if enabled by pyproject.toml (default: not selected)",
+        help="Do not fail on warning diagnostics, even if enabled by pyproject.toml (default: not selected)",
     )
     policy_group.add_argument(
         "--include-visibility",
