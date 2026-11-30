@@ -253,7 +253,19 @@ def _unresolved_merge_request(
     *,
     reason: str,
 ) -> Never:
-    """Raise a controlled error for an unresolved GitLab MR."""
+    """Raise a controlled error for an unresolved GitLab MR.
+
+    Parameters
+    ----------
+    reason : str
+        Symbolic reason identifying the missing or unusable merge-request context.
+
+    Raises
+    ------
+    NoDiffBaseError
+        Raised with the reason rendered in a human-readable GitLab merge-request error message.
+
+    """
     msg = f"GitLab merge request diff is unavailable: {reason.replace('_', ' ')}."
     raise NoDiffBaseError(msg)
 
@@ -267,7 +279,34 @@ def _resolve_ci_merge_request(  # noqa: PLR0913
     commit_sha: str | None,
     source_branch_sha: str | None,
 ) -> DiffRange:
-    """Resolve the exact source diff for a GitLab merge request pipeline."""
+    """Resolve the exact source diff for a GitLab merge request pipeline.
+
+    Parameters
+    ----------
+    git : str
+        Git executable name or path used to validate revisions in the local repository.
+    project_root : Path
+        Root directory of the checked-out Git repository.
+    event_type : str | None
+        GitLab merge-request event type: detached, merged_result or merge_train.
+    diff_base_sha : str | None
+        Merge-request diff base revision supplied by CI_MERGE_REQUEST_DIFF_BASE_SHA.
+    commit_sha : str | None
+        CI_COMMIT_SHA, used as the source head for a detached merge-request pipeline.
+    source_branch_sha : str | None
+        Source branch head supplied by CI_MERGE_REQUEST_SOURCE_BRANCH_SHA for merged-result and merge-train pipelines.
+
+    Returns
+    -------
+    DiffRange
+        Complete two-revision source range with the selected GitLab strategy and resolved base and head revisions.
+
+    Raises
+    ------
+    NoDiffBaseError
+        If the event type is unsupported, required revisions are missing or unavailable locally, or a Git lookup fails.
+
+    """
     strategies = {
         "detached": ("gitlab_merge_request_diff_base", commit_sha),
         "merged_result": ("gitlab_merged_result", source_branch_sha),
