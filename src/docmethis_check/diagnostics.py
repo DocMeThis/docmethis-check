@@ -9,7 +9,7 @@ import logging
 import subprocess
 import tempfile
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
@@ -27,11 +27,13 @@ from docmethis_extract_python.api import (
     NormalReturnStatus,
     ProjectRecord,
     Provenance,
+    ReturnValueStatus,
     TypeInfo,
     Visibility,
     analyze_project,
     apply_project_passes,
     effective_visibility,
+    exception_escapes,
     extract_module_record,
     is_stub_file,
     is_test_file,
@@ -56,6 +58,7 @@ from docmethis_verify.dmt import (
     DMT_2003,
     DMT_2120,
     DMT_3001,
+    DMT_3002,
     DMT_3010,
     DMT_3013,
     DMT_4001,
@@ -66,10 +69,14 @@ from docmethis_verify.dmt import (
 )
 from docmethis_verify.docstring.models import GeneratedDocstring
 from docmethis_verify.docstring.numpy_parser import parse_numpy_docstring
-from docmethis_verify.docstring.section_parser import find_section, parse_parameters, parse_raises, parse_return
+from docmethis_verify.docstring.section_parser import find_section, parse_attributes, parse_parameters, parse_raises, parse_return
 from docmethis_verify.verification.format_validator import section_canonical_probable
+from docmethis_verify.verification.ghost_verification import verify_attributes_ghosts
+from docmethis_verify.verification.raises_verification import verify_raises_ghosts
+from docmethis_verify.verification.structural import verify_parameters_ghosts
 from docmethis_verify.verification.verifier import verify as verify_docstring
 
+from docmethis_check.docstring_locations import ghost_docstring_location
 from docmethis_check.git_diff import git_executable
 from docmethis_check.models import CheckEntry, MethodExceptionContract, Severity, SymbolKind
 
@@ -108,7 +115,7 @@ _MESSAGE_IGNORED_INTERNAL_VERIFY = "Internal verification diagnostic ignored by 
 
 _DOWNSTREAM_DIAGNOSTICS_BY_SECTION: dict[str, frozenset[str]] = {
     "Parameters": frozenset({DMT_2001, DMT_2002, DMT_2003, DMT_2120}),
-    "Returns": frozenset({DMT_3001, DMT_3010}),
+    "Returns": frozenset({DMT_3001, DMT_3002, DMT_3010}),
 }
 
 
@@ -332,6 +339,7 @@ def produce_diagnostics(
     config: CheckConfig,
     *,
     file: str | None = None,
+    analysis_project: ProjectRecord | None = None,
 ) -> tuple[list[CheckEntry], Counter[DiagnosticKey]]:
     """Run checks on a ModuleRecord and return diagnostics and keys.
 
@@ -348,6 +356,8 @@ def produce_diagnostics(
     file : str | None = None
         Optional source file path to associate with the diagnostics. When supplied, it is passed to the underlying diagnostic
         helpers for each checked symbol; when omitted, the helpers use their default file handling.
+    analysis_project : ProjectRecord | None = None
+        Matching revision context for class ancestry and constructor resolution. Without it, only the module's classes are known.
 
     Returns
     -------
@@ -383,9 +393,16 @@ def produce_diagnostics(
         keys.update(k)
 
     if SymbolKind.CLASS in config.symbol_kinds:
+        class_index = {
+            record.qualified_name: record
+            for module in (analysis_project.modules if analysis_project is not None else [module_record])
+            for record in module.classes
+        }
         for class_record in module_record.classes:
             visibility = effective_visibility(module_visibility, class_record.visibility)
-            e, k = diagnostics_for_class(class_record, config, file=file, effective_visibility=visibility)
+            e, k = diagnostics_for_class(
+                class_record, config, file=file, effective_visibility=visibility, class_index=class_index
+            )
             entries.extend(e)
             keys.update(k)
 
@@ -539,7 +556,7 @@ def _add_missing_class_init_parameters(
 
     """
     class_record = emission.class_record
-    init_method = next((method for method in class_record.methods if method.qualified_name.endswith(".__init__")), None)
+    init_method = next((method for method in reversed(class_record.methods) if method.qualified_name.endswith(".__init__")), None)
     if init_method is None or init_method.signature is None:
         return
 
@@ -776,20 +793,15 @@ def _class_exceptions_to_document(emission: _ClassDiagnosticEmissionContext) -> 
         exceptions propagated through callgraph analysis.
 
     """
-    if SymbolKind.METHOD not in emission.config.symbol_kinds:
-        return []
-
     exceptions: list[ExceptionRecord] = []
     seen: set[str] = set()
-    for method in emission.class_record.methods:
-        visibility = effective_visibility(emission.visibility, method.visibility)
-        if visibility not in emission.config.include_visibility:
-            continue
-        accessor_kind = _property_accessor_kind(method)
-        if accessor_kind is not None and accessor_kind not in {accessor.value for accessor in emission.config.property_accessors}:
+    bindings = _class_method_bindings([emission.class_record])
+    effective = {id(method) for binding in (bindings or {}).values() if binding is not None for method in binding.values()}
+    for method in _covered_class_methods(emission):
+        if id(method) not in effective:
             continue
         for exception in documentable_exceptions(method, depth=emission.config.exception_documentation_depth):
-            if exception.provenance is Provenance.CALLGRAPH_PROPAGATION:
+            if not exception.exception_type_resolved or exception.provenance is Provenance.CALLGRAPH_PROPAGATION:
                 continue
             normalized_name = _simple_exception_name(exception.exception_type)
             if normalized_name in seen:
@@ -832,14 +844,7 @@ def _documented_attribute_names(lines: tuple[str, ...]) -> set[str]:
         stripped of surrounding whitespace; blank and indented lines are ignored.
 
     """
-    names: set[str] = set()
-    for line in lines:
-        if not line or line[0] == " ":
-            continue
-        name = line.split(":", 1)[0].strip()
-        if name:
-            names.add(name)
-    return names
+    return {attribute.name for attribute in parse_attributes(lines)}
 
 
 def _deduplicated_public_attributes(class_record: ClassRecord) -> list[str]:
@@ -866,12 +871,342 @@ def _deduplicated_public_attributes(class_record: ClassRecord) -> list[str]:
     return attributes
 
 
+def _attribute_visibility(name: str, owner_visibility: Visibility) -> Visibility:
+    """Compose an attribute's Python name visibility with its class and module.
+
+    Parameters
+    ----------
+    name : str
+        Attribute name whose underscore convention determines its own visibility.
+    owner_visibility : Visibility
+        Effective visibility of the owning class within its module.
+
+    Returns
+    -------
+    Visibility
+        Attribute visibility after composition with the owner's visibility.
+
+    """
+    if name.startswith("__") and not name.endswith("__"):
+        own = Visibility.PRIVATE
+    elif name.startswith("_") and not (name.startswith("__") and name.endswith("__")):
+        own = Visibility.PROTECTED
+    else:
+        own = Visibility.PUBLIC
+    return effective_visibility(owner_visibility, own)
+
+
+def _class_has_selected_attribute_docs(docstring: str | None, visibility: Visibility, config: CheckConfig) -> bool:
+    """Keep class owners selectable when only a documented member's visibility is enabled.
+
+    Parameters
+    ----------
+    docstring : str | None
+        Existing class documentation whose Attributes entries are inspected.
+    visibility : Visibility
+        Effective visibility of the owning class.
+    config : CheckConfig
+        Policy selecting the effective visibilities to check.
+
+    Returns
+    -------
+    bool
+        Whether an identifier-shaped documented attribute has a selected effective visibility.
+
+    """
+    if not docstring:
+        return False
+    parsed = parse_numpy_docstring(docstring)
+    return any(
+        attribute.name.isidentifier() and _attribute_visibility(attribute.name, visibility) in config.include_visibility
+        for attribute in parse_attributes(find_section(parsed, "Attributes"))
+    )
+
+
+def _class_lineage(class_record: ClassRecord, class_index: dict[str, ClassRecord]) -> list[ClassRecord] | None:
+    """Resolve the complete source lineage without treating an external MRO leaf as known.
+
+    Parameters
+    ----------
+    class_record : ClassRecord
+        Owner whose source hierarchy is resolved.
+    class_index : dict[str, ClassRecord]
+        Qualified class names mapped to records from the same project snapshot.
+
+    Returns
+    -------
+    list[ClassRecord] | None
+        Records in MRO order, starting with the owner and omitting built-in object, or None for unresolved or incomplete ancestry.
+
+    """
+    hierarchy = class_record.hierarchy
+    if hierarchy is None:
+        return None
+    names = hierarchy.mro_list or ([class_record.qualified_name] if not hierarchy.direct_parents else [])
+    if not names:
+        return None
+    if names[0] != class_record.qualified_name:
+        return None
+    result: list[ClassRecord] = []
+    for name in names:
+        if name == "object":
+            continue
+        owner = class_record if name == class_record.qualified_name else class_index.get(name)
+        if owner is None or owner.attribute_inventory is None:
+            return None
+        result.append(owner)
+    return result
+
+
+def _class_constructor(class_record: ClassRecord, class_index: dict[str, ClassRecord]) -> FunctionRecord | None:
+    """Select a source __init__ only when no unknown binding precedes it in the MRO.
+
+    Parameters
+    ----------
+    class_record : ClassRecord
+        Class whose effective initializer signature is requested.
+    class_index : dict[str, ClassRecord]
+        Matching project classes used to resolve inherited bindings and allocation behavior.
+
+    Returns
+    -------
+    FunctionRecord | None
+        Effective initializer with an explicit signature, or None when custom allocation, unknown bindings or missing facts
+        prevent a supported comparison.
+
+    """
+    lineage = _class_lineage(class_record, class_index)
+    if lineage is None:
+        return None
+
+    bindings = _class_method_bindings(lineage)
+    if bindings is None or "__new__" in bindings:
+        return None
+    initialization = bindings.get("__init__")
+    constructor = initialization.get(None) if initialization is not None else None
+    return constructor if constructor is not None and constructor.signature_confidence is Confidence.EXPLICIT else None
+
+
+def _covered_class_methods(emission: _ClassDiagnosticEmissionContext) -> list[FunctionRecord]:
+    """Select the existing DMT-4301 method scope independently of exception facts.
+
+    Parameters
+    ----------
+    emission : _ClassDiagnosticEmissionContext
+        Owner context supplying the symbol, visibility and property-accessor policy.
+
+    Returns
+    -------
+    list[FunctionRecord]
+        Local method definitions selected by the configured method, visibility and accessor scope.
+
+    """
+    if SymbolKind.METHOD not in emission.config.symbol_kinds:
+        return []
+    return [
+        method
+        for method in emission.class_record.methods
+        if effective_visibility(emission.visibility, method.visibility) in emission.config.include_visibility
+        and (
+            _property_accessor_kind(method) is None
+            or _property_accessor_kind(method) in {accessor.value for accessor in emission.config.property_accessors}
+        )
+    ]
+
+
+def _class_method_bindings(lineage: list[ClassRecord]) -> dict[str, dict[str | None, FunctionRecord] | None] | None:
+    """Replay definitions and replacements in source/MRO order, preserving property siblings and unknown bindings.
+
+    Parameters
+    ----------
+    lineage : list[ClassRecord]
+        Source classes in MRO order, starting with the owner and omitting built-in object.
+
+    Returns
+    -------
+    dict[str, dict[str | None, FunctionRecord] | None] | None
+        Effective bindings by name, or None when a class's binding sequence is unavailable. Each binding maps callable or accessor
+        roles to their definitions: None is the ordinary method role, an empty mapping is a literal replacement, and a None
+        binding value denotes unknown behavior.
+
+    """
+    bindings: dict[str, dict[str | None, FunctionRecord] | None] = {}
+    for owner in reversed(lineage):
+        if owner.class_bindings is None:
+            return None
+        for method in sorted([*owner.methods, *owner.class_bindings], key=lambda item: item.line_start):
+            if not isinstance(method, FunctionRecord):
+                bindings[method.name] = None if method.is_opaque else {}
+                continue
+            name = method.qualified_name.rsplit(".", maxsplit=1)[-1]
+            if method.signature is None:
+                bindings[name] = None
+                continue
+            accessor = next(
+                (
+                    decorator.full_decorator.rpartition(".")
+                    for decorator in method.signature.decorators
+                    if decorator.full_decorator.rpartition(".")[2] in {"getter", "setter", "deleter"}
+                ),
+                None,
+            )
+            if accessor is None:
+                bindings[name] = {_property_accessor_kind(method): method}
+            else:
+                source, _, role = accessor
+                previous = bindings.get(source)
+                bindings[name] = {**previous, role: method} if previous is not None else None
+    return bindings
+
+
+def _class_exception_scope(
+    emission: _ClassDiagnosticEmissionContext, class_index: dict[str, ClassRecord]
+) -> tuple[ExceptionRecord, ...] | None:
+    """Keep negative aggregate checks inactive or unknown rather than inventing an empty scope.
+
+    Parameters
+    ----------
+    emission : _ClassDiagnosticEmissionContext
+        Owner and policy determining whether class-aggregate verification is active.
+    class_index : dict[str, ClassRecord]
+        Matching project classes used to resolve effective local and inherited methods.
+
+    Returns
+    -------
+    tuple[ExceptionRecord, ...] | None
+        Escaping facts from effective methods, including inherited, propagated or filtered sources. An empty tuple is a known
+        empty observation set; None denotes inactive policy, unresolved bindings or incomplete exception facts.
+
+    """
+    if (
+        emission.config.method_exception_contract is not MethodExceptionContract.CLASS_AGGREGATE
+        or SymbolKind.METHOD not in emission.config.symbol_kinds
+    ):
+        return None
+    if emission.class_record.methods and not _covered_class_methods(emission):
+        return None
+    lineage = _class_lineage(emission.class_record, class_index)
+    if lineage is None:
+        return None
+    bindings = _class_method_bindings(lineage)
+    if bindings is None or any(binding is None for binding in bindings.values()):
+        return None
+    methods = [method for binding in bindings.values() if binding is not None for method in binding.values()]
+    if any(method.exceptions is None or method.exceptions_confidence is not Confidence.EXPLICIT for method in methods):
+        return None
+    # Missing aggregate entries use the selected local scope. Known inherited,
+    # propagated or filtered sources still prevent a false absence claim.
+    return tuple(exception for method in methods for exception in method.exceptions or () if exception_escapes(method, exception))
+
+
+def _add_class_ghosts(parsed: object, emission: _ClassDiagnosticEmissionContext, class_index: dict[str, ClassRecord]) -> None:
+    """Reuse shared ghost rules while keeping ownership and emission policy on the class.
+
+    Parameters
+    ----------
+    parsed : object
+        Parsed class docstring supplying supported Parameters, Attributes and Raises sections.
+    emission : _ClassDiagnosticEmissionContext
+        Owner context whose diagnostic entries and key counts are updated.
+    class_index : dict[str, ClassRecord]
+        Matching project classes used to resolve the constructor and aggregate exception scope.
+
+    """
+    generated = GeneratedDocstring(
+        summary=getattr(parsed, "summary", "").strip() or "(no summary)",
+        parameters=parse_parameters(find_section(parsed, "Parameters")),
+        attributes=parse_attributes(find_section(parsed, "Attributes")),
+        raises=parse_raises(find_section(parsed, "Raises")),
+    )
+    request = VerificationRequest(
+        generated_docstring=generated,
+        function_record=emission.class_record,
+        exception_documentation_depth=emission.config.exception_documentation_depth,
+    )
+    errors = verify_attributes_ghosts(request)
+    if emission.visibility in emission.config.include_visibility:
+        constructor = _class_constructor(emission.class_record, class_index)
+        if constructor is not None:
+            errors.extend(verify_parameters_ghosts(replace(request, function_record=constructor)))
+        errors.extend(verify_raises_ghosts(request, class_exceptions=_class_exception_scope(emission, class_index)))
+    for error in errors:
+        _add_class_verification_error(error, emission)
+
+
+def _add_class_verification_error(error: VerificationError, emission: _ClassDiagnosticEmissionContext) -> None:
+    """Project a native class finding without losing member identity or effective visibility.
+
+    Parameters
+    ----------
+    error : VerificationError
+        Shared verification finding to project into the Check report.
+    emission : _ClassDiagnosticEmissionContext
+        Owner context supplying visibility, severity, source locations and the output collections to update.
+
+    """
+    visibility = (
+        _attribute_visibility(error.attribute_name, emission.visibility)
+        if error.attribute_name is not None
+        else emission.visibility
+    )
+    if visibility not in emission.config.include_visibility or error.dmt_code is None:
+        return
+    severity = emission.config.severity_for(error.dmt_code, _default_severity(error.dmt_code))
+    if _is_severity_disabled(severity):
+        return
+    owner = emission.class_record
+    owner_symbol = owner.qualified_name if error.attribute_name is not None else None
+    docstring_span, precise_line = ghost_docstring_location(owner, error)
+    key = DiagnosticKey(
+        code=error.dmt_code,
+        file=emission.file,
+        symbol=owner.qualified_name,
+        section=error.section,
+        parameter_name=error.parameter_name,
+        attribute_name=error.attribute_name,
+        owner_symbol=owner_symbol,
+        expected=error.expected,
+        observed=error.observed,
+        visibility=visibility.value,
+    )
+    emission.entries.append(
+        CheckEntry(
+            severity=severity,
+            code=error.dmt_code,
+            symbol=owner.qualified_name,
+            symbol_kind=SymbolKind.CLASS,
+            file=emission.file,
+            line_start=owner.line_start,
+            col_start=owner.col_start,
+            line_end=owner.line_end,
+            col_end=owner.col_end,
+            docstring_line=owner.docstring_line_start,
+            annotation_line=precise_line,
+            docstring_span=docstring_span,
+            message=error.detail,
+            section=error.section,
+            parameter_name=error.parameter_name,
+            attribute_name=error.attribute_name,
+            owner_symbol=owner_symbol,
+            expected=error.expected,
+            observed=error.observed,
+            granularity=error.granularity.value,
+            error_type=error.error_type.value,
+            visibility=visibility.value,
+            docstring_sha256=emission.docstring_sha256,
+            diagnostic_key=key,
+        ),
+    )
+    emission.keys[key] += 1
+
+
 def diagnostics_for_class(
     class_record: ClassRecord,
     config: CheckConfig,
     *,
     file: str | None = None,
     effective_visibility: Visibility | None = None,
+    class_index: dict[str, ClassRecord] | None = None,
 ) -> tuple[list[CheckEntry], Counter[DiagnosticKey]]:
     """Run direct C7 checks for a class.
 
@@ -889,6 +1224,9 @@ def diagnostics_for_class(
     effective_visibility : Visibility | None = None
         An optional visibility value that overrides the visibility derived from the class record when running checks. If not
         provided, the class record's own visibility is used.
+    class_index : dict[str, ClassRecord] | None = None
+        Optional qualified-name index from the matching revision, used to resolve constructors and aggregate exception sources.
+        None limits lookup to the supplied class record, keeping unresolved ancestry inconclusive.
 
     Returns
     -------
@@ -903,7 +1241,9 @@ def diagnostics_for_class(
     if SymbolKind.CLASS not in config.symbol_kinds:
         return entries, keys
     visibility = effective_visibility or class_record.visibility
-    if visibility not in config.include_visibility:
+    if visibility not in config.include_visibility and not _class_has_selected_attribute_docs(
+        class_record.existing_docstring, visibility, config
+    ):
         return entries, keys
 
     target_file = file or str(class_record.file_path)
@@ -919,6 +1259,9 @@ def diagnostics_for_class(
     )
     if docstring:
         parsed = parse_numpy_docstring(docstring)
+        _add_class_ghosts(parsed, emission, class_index or {class_record.qualified_name: class_record})
+        if visibility not in config.include_visibility:
+            return entries, keys
         _add_missing_class_init_parameters(parsed, emission)
         _add_missing_class_attributes(parsed, emission)
         _add_missing_class_summary(parsed, emission)
@@ -1237,7 +1580,10 @@ def _add_verification_errors(
             accessor_kind=_property_accessor_kind(emission.func),
             visibility=emission.visibility.value,
         )
-        annotation_line = _parameter_line(emission.func, error.parameter_name) if error.parameter_name else None
+        docstring_span, precise_line = ghost_docstring_location(emission.func, error)
+        annotation_line = precise_line
+        if annotation_line is None and error.parameter_name:
+            annotation_line = _parameter_line(emission.func, error.parameter_name)
         emission.entries.append(
             CheckEntry(
                 severity=severity,
@@ -1254,6 +1600,7 @@ def _add_verification_errors(
                 col_end=emission.func.col_end,
                 docstring_line=emission.func.docstring_line_start,
                 annotation_line=annotation_line,
+                docstring_span=docstring_span,
                 section=error.section,
                 parameter_name=error.parameter_name,
                 expected=error.expected,
@@ -1599,18 +1946,17 @@ def diagnostics_for_file(
         analyze_project(project_root, configuration=configuration, skip_dynamic=True, write_cache=False, raw_records=raw_records)
         analysis_project = ProjectRecord(project_root=project_root, project_name="snapshot", modules=raw_records)
     record.file_path = file.resolve()
-    record = _enrich_snapshot(record, config, analysis_project)
-    return produce_diagnostics(record, config, file=relative_path)
+    enriched_project = _enrich_snapshot(record, config, analysis_project)
+    return produce_diagnostics(record, config, file=relative_path, analysis_project=enriched_project)
 
 
-def _enrich_snapshot(record: ModuleRecord, config: CheckConfig, context: ProjectRecord | None = None) -> ModuleRecord:
-    """Rebuild exception facts on a private snapshot without mutating the source context.
+def _enrich_snapshot(record: ModuleRecord, config: CheckConfig, context: ProjectRecord | None = None) -> ProjectRecord:
+    """Rebuild static facts on a private project snapshot without mutating the source context.
 
     Parameters
     ----------
     record : ModuleRecord
-        The module record to enrich with rebuilt exception facts. It is the specific module deep-copied into a private snapshot
-        for isolated analysis before project passes are applied.
+        Isolated target module placed directly into the private snapshot and enriched in place by the project passes.
     config : CheckConfig
         The CheckConfig object providing the configuration settings for the snapshot enrichment. It dictates the depth of the
         exception analysis to apply when rebuilding exception facts on the private snapshot.
@@ -1621,10 +1967,9 @@ def _enrich_snapshot(record: ModuleRecord, config: CheckConfig, context: Project
 
     Returns
     -------
-    ModuleRecord
-        Creates a deep copy of the modules from the given context (excluding the record's own module), constructs a new project
-        snapshot with those copies and the provided record, runs exception analysis passes on the snapshot using the configured
-        depth, and returns the original record unmodified.
+    ProjectRecord
+        Enriched project containing the supplied module and copied context modules, allowing callers to retain the matching
+        ancestry and constructor-resolution context.
 
     """
     from copy import deepcopy  # noqa: PLC0415
@@ -1637,7 +1982,7 @@ def _enrich_snapshot(record: ModuleRecord, config: CheckConfig, context: Project
         modules=[*modules, record],
     )
     apply_project_passes(snapshot, exception_analysis_depth=config.exception_analysis_depth)
-    return record
+    return snapshot
 
 
 def base_diagnostics(  # noqa: PLR0913 - revision, policy and shared analysis context.
@@ -1694,8 +2039,10 @@ def base_diagnostics(  # noqa: PLR0913 - revision, policy and shared analysis co
         if analysis_project
         else None
     )
-    record = record or _enrich_snapshot(snapshot.record, config)
-    return produce_diagnostics(record, config, file=snapshot.relative_path)
+    if record is None:
+        analysis_project = _enrich_snapshot(snapshot.record, config)
+        record = snapshot.record
+    return produce_diagnostics(record, config, file=snapshot.relative_path, analysis_project=analysis_project)
 
 
 def base_functions(
@@ -2029,6 +2376,8 @@ def _return_type_to_document(
 
     """
     if func.types is None or func.types.return_type is None:
+        return None
+    if func.return_value_status is ReturnValueStatus.PROVEN_ABSENT:
         return None
     if no_normal_return or annotation_kind in {
         ReturnAnnotationKind.UNANNOTATED,

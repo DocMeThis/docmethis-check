@@ -1,8 +1,8 @@
 # Check Diagnostic Codes
 
-DocMeThis Check emits native `DMT-*` diagnostic codes. This page lists the
-codes currently emitted by Check. It does not include reserved codes or codes
-emitted only by other DocMeThis components.
+DocMeThis Check emits native `DMT-*` diagnostic codes. The tables list the codes
+currently emitted by Check, excluding reserved codes and codes emitted only by
+other DocMeThis components.
 
 The [Taxonomy of Documentation Violations (TDV)](https://github.com/DocMeThis/tdv-registry)
 provides the cross-tool semantic taxonomy. TDV is referenced here for context;
@@ -112,7 +112,7 @@ kind remains `class` because the attribute is documented in its class docstring.
 | Code | Meaning | Symbol kinds | Visibility | Loose | Standard | Strict | Fixable |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **`DMT-2001`** | Parameter is undocumented. | **function**, **method**, **class** | **public**, protected, private | warning | **error** | error | conditional |
-| **`DMT-2002`** | Documented parameter is absent from the signature. | **function**, **method** | **public**, protected, private | error | **error** | error | ✓ |
+| **`DMT-2002`** | Documented parameter is absent from the signature. | **function**, **method**, **class** | **public**, protected, private | error | **error** | error | conditional |
 | **`DMT-2003`** | Inconsistent parameter order. | **function**, **method** | **public**, protected, private | warning | **warning** | error | ✓ |
 | **`DMT-2120`** | Parameter type is absent from the docstring. | **function**, **method** | **public**, protected, private | disabled | **warning** | error | ✓ |
 
@@ -125,14 +125,22 @@ docstring, is not currently supported by Fix.
 | Code | Meaning | Symbol kinds | Visibility | Loose | Standard | Strict | Fixable |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **`DMT-3001`** | Return value is undocumented. | **function**, **method** | **public**, protected, private | warning | **error** | error | ✓ |
+| **`DMT-3002`** | Documented return value cannot be produced. | **function**, **method** | **public**, protected, private | warning | **warning** | error | - |
 | **`DMT-3010`** | Return type is absent from the docstring. | **function**, **method** | **public**, protected, private | disabled | **warning** | error | ✓ |
 | **`DMT-3013`** | Return annotation permits a value, but no normal return path is detected. | **function**, **method** | **public**, protected, private | disabled | **warning** | error | - |
 
 Verify determines whether `DMT-3010` applies to an existing `Returns` section.
-It does not request a type when normal return is proven absent or the annotation
-resolves to `None`, `Never` or `NoReturn`. Check forwards Extract's module context
+It does not request a type when normal return or non-None value production is
+proven absent, or the annotation resolves to `None`, `Never` or `NoReturn`. Check forwards Extract's module context
 for alias resolution and applies the configured severity to applicable findings;
 an override cannot activate an inapplicable finding.
+
+`DMT-3002` requires a resolved documented value promise and Extract's
+`return_value_status="proven_absent"`. Explicit no-value documentation, untyped
+prose and unknown facts are preserved. After removing a ghost `Returns` section,
+Check does not ask for that section again through `DMT-3001`.
+Method findings additionally require a known enclosing class binding; opaque
+class transformations or member shadowing keep the comparison inconclusive.
 
 `DMT-3013` (`TDV-PY-3013`) is emitted only when Extract proves that no normal return path is
 reachable and Verify classifies the declared return annotation as a value or a
@@ -153,7 +161,7 @@ and reports this finding for manual correction.
 | Code | Meaning | Symbol kinds | Visibility | Loose | Standard | Strict | Fixable |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **`DMT-4001`** | Raised exception is undocumented. | **function**, **method** | **public**, protected, private | warning | **error** | error | ✓ |
-| **`DMT-4002`** | Documented exception has no detected raise source. | **function**, **method** | **public**, protected, private | error | **error** | error | ✓ |
+| **`DMT-4002`** | Documented exception is outside documentary scope. | **function**, **method**, **class** | **public**, protected, private | error | **error** | error | conditional |
 | **`DMT-4101`** | Missing description for an exception in Raises. | **function**, **method** | **public**, protected, private | disabled | **warning** | warning | - |
 | **`DMT-4102`** | Invalid exception name in Raises. | **function**, **method** | **public**, protected, private | disabled | **warning** | error | - |
 | **`DMT-4201`** | Exception exposed after a change is not aligned with Raises (DIA). | **function**, **method** | **public**, protected, private | warning | **warning** | error | conditional |
@@ -164,6 +172,7 @@ and reports this finding for manual correction.
 
 | Code | Meaning | Symbol kinds | Visibility | Loose | Standard | Strict | Fixable |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| **`DMT-5102`** | Documented attribute is absent from the class or instance. | **class** | **public**, protected, private | warning | **warning** | error | - |
 | **`DMT-5201`** | Method origin or override changed without corresponding documentation (DIA). | **method** | **public**, protected, private | warning | **warning** | error | conditional |
 | **`DMT-5202`** | Inheritance changed without corresponding documentation (DIA). | **class** | **public**, protected, private | warning | **warning** | error | conditional |
 
@@ -191,3 +200,69 @@ and reports this finding for manual correction.
 | **`DMT-7001`** | Missing or empty summary. | module, **class**, **function**, **method** | **public**, protected, private | disabled | **warning** | warning | ✓ |
 | **`DMT-7302`** | I/O effect changed without corresponding documentation (DIA). | **function**, **method** | **public**, protected, private | warning | **warning** | error | conditional |
 | **`DMT-7303`** | Observable property changed without corresponding documentation (DIA). | **function**, **method** | **public**, protected, private | warning | **warning** | error | conditional |
+
+## C12 Ghost Documentation
+
+The four existing `Parameters`, `Returns`, `Raises` and `Attributes` surfaces
+include inverse checks for documented elements that are absent from the matching
+source model. Incomplete facts remain unknown rather than becoming an empty set.
+
+| Code | Meaning | Target kinds | Section | Error type | Granularity | Loose | Standard | Strict | Fixable |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `DMT-3002` | Documented return value has no detected return. | function, method | Returns | ReturnsGhost | section | warning | warning | error | - |
+| `DMT-5102` | Documented attribute is absent from the class or instance. | class | Attributes | AttributeGhost | entry | warning | warning | error | - |
+
+All visibilities remain subject to `include-visibility`; an attribute uses the
+effective visibility of its module, class and own name. Explicit severity
+overrides can promote or disable either rule, as for existing Check rules.
+
+`ReturnsGhost` carries `expected="no_value"` and the documented claim in
+`observed`. `AttributeGhost` carries the exact name in `attribute_name` and
+`observed`, and the class identity in `symbol` and `owner_symbol`. Both retain
+`docstring_sha256`. These fields use the existing JSON v1 contract; a human
+message is not an identity field or an instruction to delete documentation.
+
+`line_start`, `col_start`, `line_end` and `col_end` retain the symbol bounds.
+`docstring_line` remains the literal anchor. When known, the additive JSON field
+`annotation_line` identifies the physical source line of the stale entry, or
+the section header for `DMT-3002`. `docstring_span` contains half-open character
+offsets in the LF-normalized cleaned body used by `docstring_sha256`, excluding
+trailing blank separators. Grouped names can share a block span while keeping
+distinct semantic identities.
+
+The `signature`, `docstring` and `precise` placements remain separate views of
+the same finding. Precise text and GitHub output use the document location for
+ghosts; missing-attribute findings still point to declarations. An ambiguous
+duplicate entry has no invented span. Unavailable source or an escaped multiline
+literal can retain a semantic span without claiming an exact physical line.
+The coordinate and span fields do not participate in regression identities.
+
+For class attributes, `owner_symbol` and `attribute_name` are supplied together.
+Other class findings identify their owner through `symbol` and `symbol_kind`
+without emitting an orphan `owner_symbol`.
+
+Check 0.1.3 requires Extract and Verify >= 0.1.2 so the installed distributions
+provide these facts, shared detectors and source-location helpers. The source
+snapshot alone cannot upgrade dependencies installed from an older release.
+
+Class-level parameter and aggregate-exception ghosts reuse `DMT-2002` and
+`DMT-4002`, with `ParameterGhost` and `RaisesGhost` respectively. Their existing
+profile values are unchanged. Constructor checks require complete source ancestry,
+an explicit effective `__init__` signature and no opaque constructor binding.
+Unknown parents, custom `__new__` implementations and unresolved signatures do
+not authorize a guessed comparison. Fix does not support these class variants.
+
+The aggregate exception check is enabled only by `method-exception-contract =
+"class_aggregate"` together with the class/method selections. Its completeness
+guard covers the effective methods. `DMT-4301` still requires only the selected
+local sources; known inherited, propagated or filtered sources are retained to
+avoid false absence claims. The strict documentary depth remains applicable.
+
+Attribute visibility combines module, class and member-name visibility. A public
+class can therefore be selected as the owner of a private documented attribute
+when only private visibility is enabled. Neither these filters nor accessor
+selection erase members from Extract's existence inventory.
+
+C12 covers only the existing `Parameters`, `Returns`, `Raises` and `Attributes`
+verification surfaces. Recognizing a `Methods`, `Yields`, `Other Parameters` or
+`See Also` heading does not provide semantic verification of that section.

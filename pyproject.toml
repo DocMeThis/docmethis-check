@@ -1,14 +1,14 @@
 [project]
 name = "docmethis-check"
-version = "0.1.2"
+version = "0.1.3"
 description = "Diff-first Python docstring consistency checks for CI."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "LicenseRef-DocMeThis-Source-Access"
 license-files = ["LICENSE"]
 dependencies = [
-    "docmethis-extract-python>=0.1.1",
-    "docmethis-verify>=0.1.1",
+    "docmethis-extract-python>=0.1.3",
+    "docmethis-verify>=0.1.2",
 ]
 
 [dependency-groups]
@@ -81,6 +81,7 @@ patterns = [
     "src/docmethis_check/config.py",
     "src/docmethis_check/models.py",
     "src/docmethis_check/diagnostics.py",
+    "src/docmethis_check/docstring_locations.py",
     "src/docmethis_check/runner.py",
     "src/docmethis_check/git_diff.py",
     "src/docmethis_check/formatters/",
@@ -89,6 +90,9 @@ patterns = [
     "tests/test_public_contract.py",
     "tests/check/test_check_c0.py",
     "tests/check/test_check_c12_normal_return.py",
+    "tests/check/test_check_c12_phase0.py",
+    "tests/check/test_check_c12_phase2.py",
+    "tests/check/test_check_c12_phase3.py",
     "tests/check/test_check_c2.py",
     "tests/check/test_check_c8.py",
     "tests/check/test_check_c9_phase0.py",
