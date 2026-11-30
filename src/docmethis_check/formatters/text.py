@@ -306,11 +306,15 @@ def _format_diagnostic(
 
 def _format_message(entry: CheckEntry) -> str:
     """Build a concise, consistent message from structured diagnostic fields."""
-    if entry.attribute_name and (entry.section or "").casefold() == "attributes":
+    if entry.code in {"DMT-1150", "DMT-1250", "DMT-1350", "DMT-5102"} and entry.attribute_name:
         visibility = _ascii(entry.visibility or "public").capitalize()
         attribute = _inline_code(entry.attribute_name)
         section = _inline_code(entry.section)
-        return f"{visibility} attribute is not documented in {section}: {attribute}"
+        return (
+            f"{attribute} is documented in {section} but absent from the effective class inventory."
+            if entry.code == "DMT-5102"
+            else f"{visibility} attribute is not documented in {section}: {attribute}"
+        )
     if entry.code == "DMT-4001" and entry.section == "Raises" and entry.expected:
         return f"{_inline_code(_simple_name(entry.expected))} is not documented in `Raises`."
     if entry.code == "DMT-4301" and entry.section == "Raises" and entry.expected:
@@ -328,7 +332,7 @@ def _format_message(entry: CheckEntry) -> str:
 
 def _format_requirement(entry: CheckEntry) -> str | None:
     """Render an actionable requirement without exposing internal DIA deltas."""
-    if entry.attribute_name or entry.code in {"DMT-4201", "DMT-4202"}:
+    if entry.attribute_name or entry.code in {"DMT-3002", "DMT-4201", "DMT-4202"}:
         return None
     return _format_expected(entry)
 
@@ -385,9 +389,8 @@ def _placement_location(
     signature_location = _signature_location(entry, source_text)
     if placement is AnnotationPlacement.SIGNATURE:
         return signature_location
-    display_location = _display_location(entry, source_text)
-    if placement is AnnotationPlacement.PRECISE and entry.attribute_name:
-        return display_location
+    if placement is AnnotationPlacement.PRECISE and entry.code in {"DMT-1150", "DMT-1250", "DMT-1350"}:
+        return _display_location(entry, source_text)
 
     target_line = annotation_line(entry, placement)
     if target_line == signature_location[0]:

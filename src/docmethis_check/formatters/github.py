@@ -281,9 +281,8 @@ def _format_check(check: CheckEntry, annotation_placement: AnnotationPlacement) 
     """
     level = "error" if check.severity == "error" else "warning"
     line = annotation_line(check, annotation_placement)
-    properties = (
-        f"file={_escape_property(_relativize(check.file))},line={line},col={check.col_start},title={_escape_property(check.code)}"
-    )
+    column = max(check.col_start, 1) if line == check.line_start else 1
+    properties = f"file={_escape_property(_relativize(check.file))},line={line},col={column},title={_escape_property(check.code)}"
     return f"::{level} {properties}::{_escape_message(check.message)} ({check.code})."
 
 

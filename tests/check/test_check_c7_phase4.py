@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from inspect import cleandoc
 from typing import TYPE_CHECKING
 
@@ -42,7 +43,9 @@ def _parameter(identifier_name: str, source_line: int) -> Parameter:
 
 def _exception(identifier_name: str, source_line: int, *, provenance: Provenance = Provenance.LOCAL_INFERENCE) -> ExceptionRecord:
     """Create a minimal exception detected by M1."""
-    return ExceptionRecord(exception_type=identifier_name, message=None, raise_line=source_line, provenance=provenance)
+    return ExceptionRecord(
+        exception_type=identifier_name, message=None, raise_line=source_line, provenance=provenance, exception_type_resolved=True
+    )
 
 
 def _init_method(
@@ -90,6 +93,7 @@ def _class(source_file: Path, docstring: str, *, methods: list[FunctionRecord] |
         methods=methods if methods is not None else [_init_method(source_file)],
         class_attributes=["name", "count"],
         instance_attributes=["total"],
+        class_bindings=[],
     )
 
 
@@ -252,7 +256,14 @@ def test_class_ignores_propagated_exceptions(tmp_path: Path) -> None:
 
 
 def test_class_aggregate_deduplicates_normalized_exceptions(tmp_path: Path) -> None:
-    """A class emits at most one aggregate diagnostic per normalized exception."""
+    """Distinct effective methods share one aggregate diagnostic per normalized exception.
+
+    Parameters
+    ----------
+    tmp_path : Path
+        Temporary project directory used for the class records.
+
+    """
     source_file = tmp_path / "module.py"
     class_ = _class(
         source_file,
@@ -276,7 +287,13 @@ def test_class_aggregate_deduplicates_normalized_exceptions(tmp_path: Path) -> N
         """,
         methods=[
             _init_method(source_file, exceptions=[_exception("ValueError", 12)]),
-            _init_method(source_file, exceptions=[_exception("builtins.ValueError", 13)]),
+            replace(
+                _init_method(source_file, exceptions=[_exception("builtins.ValueError", 14)]),
+                qualified_name="module.Service.run",
+                line_start=13,
+                line_end=15,
+                signature=Signature(parameters=[_parameter("self", 13)], return_annotation="<absent>", decorators=[]),
+            ),
         ],
     )
 
@@ -287,7 +304,10 @@ def test_class_aggregate_deduplicates_normalized_exceptions(tmp_path: Path) -> N
     )
 
     assert [(entry.code, entry.expected) for entry in entries] == [("DMT-4301", "ValueError")]
+    assert entries[0].annotation_line == 12
+    assert entries[0].diagnostic_key.expected == "valueerror"
     assert len(keys) == 1
+    assert keys[entries[0].diagnostic_key] == 1
 
 
 def test_class_aggregate_ignores_locally_caught_exception(tmp_path: Path) -> None:

@@ -113,6 +113,7 @@ def test_missing_docstring_keeps_structural_diagnostics(tmp_path: Path) -> None:
                 raise ValueError("first")
             if second:
                 raise TypeError("second")
+            return 1
         """,
     )
 

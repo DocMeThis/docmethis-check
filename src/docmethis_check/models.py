@@ -132,9 +132,9 @@ class CheckEntry:
     docstring_line : int | None
         Line of the docstring the entry applies to, when known.
     docstring_span : tuple[int, int] | None
-        Half-open character bounds of the warning in the normalized docstring body, when known.
+        Half-open character bounds of the finding in the LF-normalized docstring body, when known.
     annotation_line : int | None
-        Line the annotation should be placed on, when known.
+        Physical source line for precise annotation placement, when known; independent of symbol coordinates.
     section : str | None
         Docstring section the entry applies to, when known.
     parameter_name : str | None

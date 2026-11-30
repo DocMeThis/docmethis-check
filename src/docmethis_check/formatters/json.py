@@ -93,6 +93,8 @@ def _serialize_check(check: CheckEntry) -> dict[str, object]:
             data[name] = value
     if check.docstring_line is not None:
         data["docstring_line"] = check.docstring_line
+    if check.annotation_line is not None:
+        data["annotation_line"] = check.annotation_line
     if check.docstring_span is not None:
         data["docstring_span"] = {"start": check.docstring_span[0], "end": check.docstring_span[1]}
     if check.discriminator is not None:

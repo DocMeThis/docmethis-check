@@ -23,7 +23,13 @@ from docmethis_extract_python.api import load_configuration as load_extraction_c
 from docmethis_check.config import CheckConfig, load_check_config, path_matches_filters
 from docmethis_check.dia import _analyze_documentation_impacts, _base_head_models
 from docmethis_check.dia.context import _accessor_is_enabled, _record_accessor_kind
-from docmethis_check.diagnostics import base_classes, base_diagnostics, base_functions, diagnostics_for_file
+from docmethis_check.diagnostics import (
+    _class_has_selected_attribute_docs,
+    base_classes,
+    base_diagnostics,
+    base_functions,
+    diagnostics_for_file,
+)
 from docmethis_check.git_diff import ChangedFile, DiffRange, discover_changed_python_files
 from docmethis_check.models import CheckEntry, CheckMode, CheckResult, ImpactAnalysis, Severity, SymbolKind
 
@@ -146,11 +152,14 @@ class _RecordWithIdentity(Protocol):
         Canonical qualified name of the record.
     visibility : Visibility
         Visibility of the record.
+    existing_docstring : str | None
+        Documentation used to select class owners with independently selected attribute visibility.
 
     """
 
     qualified_name: str
     visibility: Visibility
+    existing_docstring: str | None
 
 
 def _record_affected_by_lines(record: _RecordWithSourceRange, lines: frozenset[int]) -> bool:
@@ -250,7 +259,9 @@ def _selected_record_symbol(
     visibility = effective_visibility(module_visibility, record.visibility)
     if container_visibility is not None:
         visibility = effective_visibility(visibility, container_visibility)
-    if visibility not in config.include_visibility:
+    if visibility not in config.include_visibility and (
+        kind is not SymbolKind.CLASS or not _class_has_selected_attribute_docs(record.existing_docstring, visibility, config)
+    ):
         return None
     return symbol
 
@@ -390,7 +401,7 @@ def run_check(  # noqa: PLR0913 - public orchestration API.
             configuration=extraction_configuration,
             skip_dynamic=True,
             write_cache=effective_write_cache,
-            raw_records=raw_records if configuration.dia and (dia_context_files_list or not discovered_files_list) else None,
+            raw_records=raw_records,
         )
     finally:
         # Parse failures are rendered in the report instead of leaking as a separate warning line.
