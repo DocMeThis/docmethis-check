@@ -95,6 +95,41 @@ def test_report_v1_serializes_structured_facts_without_internal_key() -> None:
     assert "diagnostic_key" not in check
 
 
+def test_class_init_parameter_diagnostic_publishes_fix_target_facts(tmp_path: Path) -> None:
+    """The real class Check path publishes every structured field required by Fix."""
+    source = '''class Catalog:
+    """A product catalog."""
+
+    def __init__(self, products):
+        self.products = products
+'''
+    path = tmp_path / "catalog.py"
+    path.write_text(source, encoding="utf-8")
+    entries, _ = diagnostics_for_file(
+        source,
+        path,
+        tmp_path,
+        CheckConfig(symbol_kinds=frozenset({SymbolKind.CLASS})),
+    )
+    entry = next(item for item in entries if item.code == "DMT-2001" and item.symbol == "catalog.Catalog")
+
+    payload = json.loads(format_json(CheckResult(checks=[entry])))
+    diagnostic = payload["checks"][0]
+
+    assert {field: diagnostic[field] for field in ("section", "parameter_name", "expected", "granularity", "error_type")} == {
+        "section": "Parameters",
+        "parameter_name": "products",
+        "expected": "products",
+        "granularity": "entry",
+        "error_type": "ParameterMissing",
+    }
+    assert diagnostic["code"] == "DMT-2001"
+    assert diagnostic["symbol_kind"] == "class"
+    assert diagnostic["symbol"] == "catalog.Catalog"
+    assert diagnostic["docstring_sha256"] == hashlib.sha256(b"A product catalog.").hexdigest()
+    assert "diagnostic_key" not in diagnostic
+
+
 def test_sha256_docstring_normalizes_line_endings() -> None:
     """The hash is identical after normalizing CRLF and CR to LF."""
     normalized_body = "Summary.\nNext line.\nEnd."

@@ -104,6 +104,14 @@ def test_class_reports_undocumented_init_parameter(tmp_path: Path) -> None:
     assert [(entry.code, entry.symbol_kind, entry.symbol, entry.diagnostic_key.parameter_name) for entry in entries] == [
         ("DMT-2001", SymbolKind.CLASS, "module.Service", "count")
     ]
+    entry = entries[0]
+    assert (entry.section, entry.parameter_name, entry.expected, entry.granularity, entry.error_type) == (
+        "Parameters",
+        "count",
+        "count",
+        "entry",
+        "ParameterMissing",
+    )
     assert entries[0].annotation_line == 11
     assert entries[0].docstring_sha256 is not None
     assert keys[entries[0].diagnostic_key] == 1
