@@ -172,7 +172,7 @@ and reports this finding for manual correction.
 
 | Code | Meaning | Symbol kinds | Visibility | Loose | Standard | Strict | Fixable |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| **`DMT-5102`** | Documented attribute is absent from the class or instance. | **class** | **public**, protected, private | warning | **warning** | error | - |
+| **`DMT-5102`** | Documented attribute is absent from the class or instance. | **class** | **public**, protected, private | warning | **warning** | error | conditional |
 | **`DMT-5201`** | Method origin or override changed without corresponding documentation (DIA). | **method** | **public**, protected, private | warning | **warning** | error | conditional |
 | **`DMT-5202`** | Inheritance changed without corresponding documentation (DIA). | **class** | **public**, protected, private | warning | **warning** | error | conditional |
 
@@ -210,7 +210,7 @@ source model. Incomplete facts remain unknown rather than becoming an empty set.
 | Code | Meaning | Target kinds | Section | Error type | Granularity | Loose | Standard | Strict | Fixable |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | `DMT-3002` | Documented return value has no detected return. | function, method | Returns | ReturnsGhost | section | warning | warning | error | - |
-| `DMT-5102` | Documented attribute is absent from the class or instance. | class | Attributes | AttributeGhost | entry | warning | warning | error | - |
+| `DMT-5102` | Documented attribute is absent from the class or instance. | class | Attributes | AttributeGhost | entry | warning | warning | error | conditional |
 
 All visibilities remain subject to `include-visibility`; an attribute uses the
 effective visibility of its module, class and own name. Explicit severity
@@ -221,6 +221,11 @@ overrides can promote or disable either rule, as for existing Check rules.
 `observed`, and the class identity in `symbol` and `owner_symbol`. Both retain
 `docstring_sha256`. These fields use the existing JSON v1 contract; a human
 message is not an identity field or an instruction to delete documentation.
+
+Fix can remove an isolated `DMT-5102` entry deterministically, without LLM calls,
+after revalidating its owner, source snapshot, docstring hash and absence from the
+current complete inventory. Unknown inventories, reappeared attributes and
+ambiguous or grouped entries remain refused; `DMT-3002` is still not fixable.
 
 `line_start`, `col_start`, `line_end` and `col_end` retain the symbol bounds.
 `docstring_line` remains the literal anchor. When known, the additive JSON field
