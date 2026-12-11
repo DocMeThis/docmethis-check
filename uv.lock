@@ -40,7 +40,7 @@ wheels = [
 
 [[package]]
 name = "docmethis-check"
-version = "0.2.1.dev1"
+version = "0.2.1"
 source = { editable = "." }
 dependencies = [
     { name = "docmethis-extract-python" },
@@ -57,7 +57,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "docmethis-extract-python", specifier = ">=0.2.0", index = "https://pkg.docmethis.com/" },
-    { name = "docmethis-verify", specifier = ">=0.2.0", index = "https://pkg.docmethis.com/" },
+    { name = "docmethis-verify", specifier = ">=0.2.1", index = "https://pkg.docmethis.com/" },
 ]
 
 [package.metadata.requires-dev]
@@ -81,15 +81,15 @@ wheels = [
 
 [[package]]
 name = "docmethis-verify"
-version = "0.2.0"
+version = "0.2.1"
 source = { registry = "https://pkg.docmethis.com/" }
 dependencies = [
     { name = "docmethis-extract-python" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://pkg.docmethis.com/docmethis-verify/docmethis_verify-0.2.0.tar.gz" }
+sdist = { url = "https://pkg.docmethis.com/docmethis-verify/docmethis_verify-0.2.1.tar.gz" }
 wheels = [
-    { url = "https://pkg.docmethis.com/docmethis-verify/docmethis_verify-0.2.0-py3-none-any.whl" },
+    { url = "https://pkg.docmethis.com/docmethis-verify/docmethis_verify-0.2.1-py3-none-any.whl" },
 ]
 
 [[package]]

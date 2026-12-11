@@ -1,6 +1,6 @@
 [project]
 name = "docmethis-check"
-version = "0.2.1.dev1"
+version = "0.2.1"
 description = "Diff-first Python docstring consistency checks for CI."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -8,7 +8,7 @@ license = "LicenseRef-DocMeThis-Source-Access"
 license-files = ["LICENSE"]
 dependencies = [
     "docmethis-extract-python>=0.2.0",
-    "docmethis-verify>=0.2.0",
+    "docmethis-verify>=0.2.1",
 ]
 
 [dependency-groups]
