@@ -125,7 +125,7 @@ docstring, is not currently supported by Fix.
 | Code | Meaning | Symbol kinds | Visibility | Loose | Standard | Strict | Fixable |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **`DMT-3001`** | Return value is undocumented. | **function**, **method** | **public**, protected, private | warning | **error** | error | ✓ |
-| **`DMT-3002`** | Documented return value cannot be produced. | **function**, **method** | **public**, protected, private | warning | **warning** | error | - |
+| **`DMT-3002`** | Documented return value cannot be produced. | **function**, **method** | **public**, protected, private | warning | **warning** | error | conditional |
 | **`DMT-3010`** | Return type is absent from the docstring. | **function**, **method** | **public**, protected, private | disabled | **warning** | error | ✓ |
 | **`DMT-3013`** | Return annotation permits a value, but no normal return path is detected. | **function**, **method** | **public**, protected, private | disabled | **warning** | error | - |
 
@@ -212,7 +212,7 @@ source model. Incomplete facts remain unknown rather than becoming an empty set.
 
 | Code | Meaning | Target kinds | Section | Error type | Granularity | Loose | Standard | Strict | Fixable |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `DMT-3002` | Documented return value has no detected return. | function, method | Returns | ReturnsGhost | section | warning | warning | error | - |
+| `DMT-3002` | Documented return value has no detected return. | function, method | Returns | ReturnsGhost | section | warning | warning | error | conditional |
 | `DMT-5102` | Documented attribute is absent from the class or instance. | class | Attributes | AttributeGhost | entry | warning | warning | error | conditional |
 
 All visibilities remain subject to `include-visibility`; an attribute uses the
@@ -228,7 +228,9 @@ message is not an identity field or an instruction to delete documentation.
 Fix can remove an isolated `DMT-5102` entry deterministically, without LLM calls,
 after revalidating its owner, source snapshot, docstring hash and absence from the
 current complete inventory. Unknown inventories, reappeared attributes and
-ambiguous or grouped entries remain refused; `DMT-3002` is still not fixable.
+ambiguous or grouped entries remain refused. Fix can also remove an isolated
+`DMT-3002` Returns section after revalidating its value-production proof, without
+discarding protected blocks or other sections.
 
 `line_start`, `col_start`, `line_end` and `col_end` retain the symbol bounds.
 `docstring_line` remains the literal anchor. When known, the additive JSON field
