@@ -618,3 +618,28 @@ def test_class_aggregate_fix_evidence_matches_diagnostics_without_losing_message
     else:
         assert evidence == ()
         assert emitted == []
+
+
+def test_post_patch_snapshot_preserves_crlf_and_clears_class_aggregate_diagnostic(tmp_path: Path) -> None:
+    """CRLF snapshots must not gain extra carriage returns in Check's temporary extraction file."""
+    source = '''class Container:
+    """Provide local operations.
+
+    Raises
+    ------
+    """
+    def operation(self):
+        raise ValueError("bad value")
+'''
+    candidate = source.replace(
+        '    Raises\n    ------\n    """',
+        '    Raises\n    ------\n    ValueError\n        Raised for a bad value.\n    """',
+    )
+    path = tmp_path / "module.py"
+    config = CheckConfig(method_exception_contract=MethodExceptionContract.CLASS_AGGREGATE)
+
+    source_entries, _ = diagnostics_for_file(source.replace("\n", "\r\n"), path, tmp_path, config)
+    candidate_entries, _ = diagnostics_for_file(candidate.replace("\n", "\r\n"), path, tmp_path, config)
+
+    assert [entry.code for entry in source_entries if entry.code == "DMT-4301"] == ["DMT-4301"]
+    assert not [entry for entry in candidate_entries if entry.code == "DMT-4301"]

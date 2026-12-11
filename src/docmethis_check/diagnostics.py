@@ -2323,7 +2323,7 @@ def _extract_module_record_snapshot(content: str, relative_path: str) -> ModuleR
         tmp_root = Path(tmp_dir)
         tmp_path = tmp_root / relative_path
         tmp_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_path.write_text(content, encoding="utf-8")
+        tmp_path.write_bytes(content.encode("utf-8"))
 
         module_name = resolve_module_name(tmp_path, tmp_root)
         return extract_module_record(
