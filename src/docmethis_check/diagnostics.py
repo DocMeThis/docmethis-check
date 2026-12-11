@@ -92,6 +92,7 @@ __all__ = [
     "diagnostics_for_file",
     "diagnostics_for_function",
     "diagnostics_for_module",
+    "documentable_class_exceptions",
     "produce_diagnostics",
 ]
 
@@ -800,6 +801,52 @@ def _class_exceptions_to_document(emission: _ClassDiagnosticEmissionContext) -> 
     """
     exceptions: list[ExceptionRecord] = []
     seen: set[str] = set()
+    for exception in documentable_class_exceptions(emission.class_record, emission.config, visibility=emission.visibility):
+        normalized_name = _simple_exception_name(exception.exception_type)
+        if normalized_name not in seen:
+            seen.add(normalized_name)
+            exceptions.append(exception)
+    return exceptions
+
+
+def documentable_class_exceptions(
+    class_record: ClassRecord, config: CheckConfig, *, visibility: Visibility | None = None
+) -> tuple[ExceptionRecord, ...]:
+    """Return all local exception evidence selected by the class-aggregate policy.
+
+    Parameters
+    ----------
+    class_record : ClassRecord
+        Class from the current enriched project snapshot.
+    config : CheckConfig
+        Policy shared by detection and correction, including depth and accessor filters.
+    visibility : Visibility | None = None
+        Effective module/class visibility; defaults to the class visibility.
+
+    Returns
+    -------
+    tuple[ExceptionRecord, ...]
+        Resolved escaping local facts, without deduplicating their conditions or messages.
+        Empty when class aggregation or the owner is not selected.
+
+    """
+    visibility = visibility or class_record.visibility
+    if (
+        config.method_exception_contract is not MethodExceptionContract.CLASS_AGGREGATE
+        or SymbolKind.CLASS not in config.symbol_kinds
+        or visibility not in config.include_visibility
+    ):
+        return ()
+    emission = _ClassDiagnosticEmissionContext(
+        config=config,
+        file=str(class_record.file_path),
+        class_record=class_record,
+        visibility=visibility,
+        docstring_sha256="",
+        entries=[],
+        keys=Counter(),
+    )
+    exceptions: list[ExceptionRecord] = []
     bindings = _class_method_bindings([emission.class_record])
     effective = {id(method) for binding in (bindings or {}).values() if binding is not None for method in binding.values()}
     for method in _covered_class_methods(emission):
@@ -808,12 +855,8 @@ def _class_exceptions_to_document(emission: _ClassDiagnosticEmissionContext) -> 
         for exception in documentable_exceptions(method, depth=emission.config.exception_documentation_depth):
             if not exception.exception_type_resolved or exception.provenance is Provenance.CALLGRAPH_PROPAGATION:
                 continue
-            normalized_name = _simple_exception_name(exception.exception_type)
-            if normalized_name in seen:
-                continue
-            seen.add(normalized_name)
             exceptions.append(exception)
-    return exceptions
+    return tuple(exceptions)
 
 
 def _simple_exception_name(name: str) -> str:

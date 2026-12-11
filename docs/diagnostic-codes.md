@@ -66,8 +66,8 @@ These are the built-in Check profiles:
   explicit per-code override enables it.
 - **Fixable** describes current automatic-patch support in
   [DocMeThis Fix](https://docmethis.com/en/ci-fix/start): `✓` means the row is
-  supported, `conditional` means support depends on the symbol variant or on
-  sufficient DIA evidence and editable local documentation, and `-` means it
+  supported, `conditional` means support depends on the symbol variant, resolved
+  current facts or DIA evidence, and editable local documentation; `-` means it
   is not currently supported. A marker describes capability, not a guarantee
   for every finding.
 - Whether a warning fails CI is controlled separately by `fail-on-warning`.
@@ -166,7 +166,7 @@ and reports this finding for manual correction.
 | **`DMT-4102`** | Invalid exception name in Raises. | **function**, **method** | **public**, protected, private | disabled | **warning** | error | - |
 | **`DMT-4201`** | Exception exposed after a change is not aligned with Raises (DIA). | **function**, **method** | **public**, protected, private | warning | **warning** | error | conditional |
 | **`DMT-4202`** | Documented exception removed from behavior (DIA). | **function**, **method** | **public**, protected, private | warning | **warning** | error | conditional |
-| `DMT-4301` | Raised exception is undocumented in a class-level aggregate. | class + method | public, protected, private | disabled | warning | error | - |
+| `DMT-4301` | Raised exception is undocumented in a class-level aggregate. | class + method | public, protected, private | disabled | warning | error | conditional |
 
 Fix can fill an empty exception description from resolved, documentable conditions
 or messages (`DMT-4101`). Missing evidence remains a refusal; existing prose is preserved.
@@ -260,13 +260,22 @@ Class-level parameter and aggregate-exception ghosts reuse `DMT-2002` and
 profile values are unchanged. Constructor checks require complete source ancestry,
 an explicit effective `__init__` signature and no opaque constructor binding.
 Unknown parents, custom `__new__` implementations and unresolved signatures do
-not authorize a guessed comparison. Fix does not support these class variants.
+not authorize a guessed comparison. Fix supports both class variants by
+revalidating the finding against Check's current project facts and policy before
+removing an isolated entry, without LLM inference.
 
 The aggregate exception check is enabled only by `method-exception-contract =
 "class_aggregate"` together with the class/method selections. Its completeness
 guard covers the effective methods. `DMT-4301` still requires only the selected
 local sources; known inherited, propagated or filtered sources are retained to
 avoid false absence claims. The strict documentary depth remains applicable.
+
+For `DMT-4301`, Fix uses Check's `diagnostics.documentable_class_exceptions()`
+selector to insert the missing entry deterministically. It shares the effective
+local bindings, visibility, accessor and depth filters used for emission, retaining
+all selected conditions and messages even when Check emits one finding per name.
+An unavailable selector or a finding no longer confirmed by current policy/facts
+does not authorize an edit. Other documentation and snapshot guards are preserved.
 
 Attribute visibility combines module, class and member-name visibility. A public
 class can therefore be selected as the owner of a private documented attribute

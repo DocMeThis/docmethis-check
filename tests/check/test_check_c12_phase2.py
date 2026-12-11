@@ -13,7 +13,7 @@ import pytest
 from docmethis_extract_python import api
 
 from docmethis_check.config import CheckConfig
-from docmethis_check.diagnostics import diagnostics_for_file, produce_diagnostics
+from docmethis_check.diagnostics import diagnostics_for_file, documentable_class_exceptions, produce_diagnostics
 from docmethis_check.models import CheckMode, MethodExceptionContract, SymbolKind
 from docmethis_check.runner import run_check
 
@@ -575,3 +575,46 @@ def test_review2_definition_defaults_use_the_class_namespace(tmp_path: Path, sig
         f'    legacy : int\n        Possible member.\n    """\n    def operation({signature}):\n        pass\n'
     )
     assert [entry.attribute_name for entry in _entries(tmp_path, source)] == (["legacy"] if ghost else [])
+
+
+@pytest.mark.parametrize("selection", ["aggregate", "callable", "class-only", "method-only", "hidden-owner"])
+def test_class_aggregate_fix_evidence_matches_diagnostics_without_losing_messages(tmp_path: Path, selection: str) -> None:
+    """Fix gets all selected local facts while Check still emits one finding per exception name."""
+    source = '''class Container:
+    """Provide local operations."""
+    def first(self):
+        raise ValueError("first")
+    def second(self):
+        raise ValueError("second")
+    def replaced(self):
+        raise OSError()
+    replaced = None
+    def _hidden(self):
+        raise RuntimeError()
+    @property
+    def value(self):
+        raise KeyError()
+'''
+    (tmp_path / "module.py").write_text(source, encoding="utf-8")
+    project = api.analyze_project(tmp_path, skip_dynamic=True, write_cache=False)
+    module = project.modules[0]
+    owner = module.classes[0]
+    config = CheckConfig(method_exception_contract=MethodExceptionContract.CLASS_AGGREGATE, property_accessors=frozenset())
+    if selection == "callable":
+        config = replace(config, method_exception_contract=MethodExceptionContract.CALLABLE)
+    elif selection == "class-only":
+        config = replace(config, symbol_kinds=frozenset({SymbolKind.CLASS}))
+    elif selection == "method-only":
+        config = replace(config, symbol_kinds=frozenset({SymbolKind.METHOD}))
+    elif selection == "hidden-owner":
+        module.visibility = api.Visibility.PRIVATE
+    evidence = documentable_class_exceptions(owner, config, visibility=module.visibility)
+    entries, _ = produce_diagnostics(module, config, analysis_project=project)
+    emitted = [entry.expected for entry in entries if entry.code == "DMT-4301"]
+    if selection == "aggregate":
+        assert [exception.exception_type for exception in evidence] == ["ValueError", "ValueError"]
+        assert [exception.message for exception in evidence] == ["first", "second"]
+        assert emitted == ["ValueError"]
+    else:
+        assert evidence == ()
+        assert emitted == []
