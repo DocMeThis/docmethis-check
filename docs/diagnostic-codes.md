@@ -162,11 +162,14 @@ and reports this finding for manual correction.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **`DMT-4001`** | Raised exception is undocumented. | **function**, **method** | **public**, protected, private | warning | **error** | error | ✓ |
 | **`DMT-4002`** | Documented exception is outside documentary scope. | **function**, **method**, **class** | **public**, protected, private | error | **error** | error | conditional |
-| **`DMT-4101`** | Missing description for an exception in Raises. | **function**, **method** | **public**, protected, private | disabled | **warning** | warning | - |
+| **`DMT-4101`** | Missing description for an exception in Raises. | **function**, **method** | **public**, protected, private | disabled | **warning** | warning | conditional |
 | **`DMT-4102`** | Invalid exception name in Raises. | **function**, **method** | **public**, protected, private | disabled | **warning** | error | - |
 | **`DMT-4201`** | Exception exposed after a change is not aligned with Raises (DIA). | **function**, **method** | **public**, protected, private | warning | **warning** | error | conditional |
 | **`DMT-4202`** | Documented exception removed from behavior (DIA). | **function**, **method** | **public**, protected, private | warning | **warning** | error | conditional |
 | `DMT-4301` | Raised exception is undocumented in a class-level aggregate. | class + method | public, protected, private | disabled | warning | error | - |
+
+Fix can fill an empty exception description from resolved, documentable conditions
+or messages (`DMT-4101`). Missing evidence remains a refusal; existing prose is preserved.
 
 ### 5xxx - Structured objects
 
