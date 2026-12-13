@@ -6,6 +6,8 @@ Notable user-facing changes for DocMeThis Check.
 
 ### Fixed
 
+- Direct `DMT-4001` findings now retain resolved propagated exceptions within the
+  configured documentary depth, matching Verify instead of applying an obsolete provenance filter.
 - In-memory candidate validation now rebuilds callgraph and import facts from the
   candidate source, preventing false `DMT-4002` findings after docstring line shifts.
 - Deferred BASE diagnostics retain their Git source and preserve cached raw records

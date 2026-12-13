@@ -1592,7 +1592,7 @@ def _add_verification_errors(
     ----------
     errors : tuple[VerificationError, ...]
         Tuple of verification errors to process. Each error is examined for internal types, missing or unknown dmt_code,
-        propagated raises, severity, and downstream masking; eligible errors are converted into diagnostic entries.
+        severity and downstream masking; eligible errors are converted into diagnostic entries.
     emission : _DiagnosticEmissionContext
         Diagnostic emission context that supplies the configuration, target file, function metadata, and output containers used to
         record generated check entries and diagnostic keys.
@@ -1607,8 +1607,6 @@ def _add_verification_errors(
 
         if error.dmt_code is None:
             logger.error("Verify returned no dmt_code: %s - ignored", error.error_type.value)
-            continue
-        if _is_propagated_raises_missing(error):
             continue
         if error.dmt_code not in KNOWN_CODES:
             logger.error("Verify returned a dmt_code unknown to the registry: %s - ignored", error.dmt_code)
@@ -1799,29 +1797,6 @@ def _property_accessor_kind(func: FunctionRecord) -> str | None:
     accessor = getattr(func, "property_accessor", None)
     value = getattr(accessor, "value", accessor)
     return value if value in {"getter", "setter"} else "getter"
-
-
-def _is_propagated_raises_missing(error: VerificationError) -> bool:
-    """Return True when the error is a DMT-4001 propagated through the call graph.
-
-    Verify carries provenance so propagated exceptions can be distinguished from local exceptions with the same name.
-
-    Parameters
-    ----------
-    error : VerificationError
-        The VerificationError to inspect for a propagated DMT-4001 raises-missing condition.
-
-    Returns
-    -------
-    bool
-        True if the error is a DMT-4001 propagated through the call graph; False otherwise.
-
-    """
-    if error.error_type != VerificationErrorType.RAISES_MISSING:
-        return False
-    if error.dmt_code != DMT_4001:
-        return False
-    return error.provenance == "propagated"
 
 
 def _corrected_sections_from_warnings(warnings: tuple[FormatWarning, ...]) -> frozenset[str]:

@@ -69,8 +69,8 @@ def _mock_verification_with_dmt_240(monkeypatch: pytest.MonkeyPatch, exception: 
     monkeypatch.setattr(diagnostics, "verify_docstring", lambda *_args, **_kwargs: response)
 
 
-def test_diagnostics_filter_dmt_240_callgraph_propagation_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
-    """DMT-4001 exceptions with CALLGRAPH_PROPAGATION are ignored."""
+def test_diagnostics_keep_dmt_240_callgraph_propagation_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Propagated DMT-4001 findings selected by Verify remain actionable."""
     function = _function_for_test()
     function.exceptions = [
         ExceptionRecord(
@@ -84,8 +84,10 @@ def test_diagnostics_filter_dmt_240_callgraph_propagation_exceptions(monkeypatch
 
     entries, keys = diagnostics.diagnostics_for_function(function, _config_default(), file="module.py")
 
-    assert entries == []
-    assert keys == Counter()
+    assert len(entries) == 1
+    assert entries[0].code == "DMT-4001"
+    assert entries[0].expected == "ValueError"
+    assert keys == Counter({entries[0].diagnostic_key: 1})
 
 
 def test_diagnostics_keep_dmt_240_local_exceptions(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -109,7 +111,7 @@ def test_diagnostics_keep_dmt_240_local_exceptions(monkeypatch: pytest.MonkeyPat
 
 
 def test_diagnostics_treat_format_error_as_propagated(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The propagated _format_error case is excluded by the call-graph filter."""
+    """A propagated finding is not dropped merely because its exception name is private."""
     function = _function_for_test()
     function.exceptions = [
         ExceptionRecord(
@@ -123,14 +125,13 @@ def test_diagnostics_treat_format_error_as_propagated(monkeypatch: pytest.Monkey
 
     entries, keys = diagnostics.diagnostics_for_function(function, _config_default(), file="module.py")
 
-    assert entries == []
-    assert keys == Counter()
+    assert len(entries) == 1
+    assert entries[0].expected == "_format_error"
+    assert keys == Counter({entries[0].diagnostic_key: 1})
 
 
-def test_diagnostics_keep_local_exception_with_same_name_as_propagated_exception(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A local exception with the same name remains reported despite propagation."""
+def test_diagnostics_keep_local_exception_with_same_name_as_propagated_exception() -> None:
+    """Real Verify prefers the local observation and deduplicates normalized exception names."""
     function = _function_for_test()
     function.exceptions = [
         ExceptionRecord(
@@ -138,23 +139,17 @@ def test_diagnostics_keep_local_exception_with_same_name_as_propagated_exception
             message=None,
             raise_line=2,
             provenance=Provenance.LOCAL_INFERENCE,
+            exception_type_resolved=True,
         ),
         ExceptionRecord(
             exception_type="ValueError",
             message=None,
             raise_line=2,
             provenance=Provenance.CALLGRAPH_PROPAGATION,
+            propagation_depth=1,
+            exception_type_resolved=True,
         ),
     ]
-    response = VerificationResponse(
-        errors=(
-            _error_raises_missing("builtins.ValueError", provenance="local"),
-            _error_raises_missing("ValueError", provenance="propagated"),
-        ),
-        warnings=(),
-    )
-    monkeypatch.setattr(diagnostics, "verify_docstring", lambda *_args, **_kwargs: response)
-
     entries, keys = diagnostics.diagnostics_for_function(function, _config_default(), file="module.py")
 
     assert len(entries) == 1
