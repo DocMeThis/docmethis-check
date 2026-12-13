@@ -9,6 +9,7 @@ import logging
 import subprocess
 import tempfile
 from collections import Counter
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Final
@@ -237,11 +238,14 @@ class BaseSnapshot:
         Path of the file relative to the project root.
     record : ModuleRecord | None
         Extracted module record, or None when the file is absent from the base or extraction failed.
+    content : str | None
+        Full source text retained for deferred enrichment, independent of temporary extraction files.
 
     """
 
     relative_path: str
     record: ModuleRecord | None
+    content: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1948,6 +1952,7 @@ def diagnostics_for_file(
 
     The content is written to a temporary directory to reuse M1, which extracts a ``ModuleRecord`` from a ``Path``. The analysis
     therefore runs on an isolated content snapshot while retaining only the relative path for the module name and diagnostics.
+    Project passes also read that content from a live private file; logical record paths are restored before diagnostics.
 
     Parameters
     ----------
@@ -1993,12 +1998,18 @@ def diagnostics_for_file(
         raw_records = []
         analyze_project(project_root, configuration=configuration, skip_dynamic=True, write_cache=False, raw_records=raw_records)
         analysis_project = ProjectRecord(project_root=project_root, project_name="snapshot", modules=raw_records)
-    record.file_path = file.resolve()
-    enriched_project = _enrich_snapshot(record, config, analysis_project)
+    enriched_project = _enrich_snapshot(record, config, analysis_project, content=content, file_path=file.resolve())
     return produce_diagnostics(record, config, file=relative_path, analysis_project=enriched_project)
 
 
-def _enrich_snapshot(record: ModuleRecord, config: CheckConfig, context: ProjectRecord | None = None) -> ProjectRecord:
+def _enrich_snapshot(
+    record: ModuleRecord,
+    config: CheckConfig,
+    context: ProjectRecord | None = None,
+    *,
+    content: str,
+    file_path: Path,
+) -> ProjectRecord:
     """Rebuild static facts on a private project snapshot without mutating the source context.
 
     Parameters
@@ -2012,6 +2023,10 @@ def _enrich_snapshot(record: ModuleRecord, config: CheckConfig, context: Project
         The source project context used to build the private snapshot. If provided, its modules (excluding the target record's
         module) and project root are copied into the snapshot. If ``None``, the snapshot is constructed using only the target
         record and its parent directory as the root.
+    content : str
+        Complete source matching the record's positions, kept on disk privately throughout all project passes.
+    file_path : Path
+        Logical source path restored on the target records after enrichment.
 
     Returns
     -------
@@ -2020,17 +2035,33 @@ def _enrich_snapshot(record: ModuleRecord, config: CheckConfig, context: Project
         ancestry and constructor-resolution context.
 
     """
-    from copy import deepcopy  # noqa: PLC0415
-
     # ponytail: clone the project per snapshot; memoize immutable contexts if bulk diagnostics dominate.
     modules = [deepcopy(module) for module in context.modules if module.module_name != record.module_name] if context else []
     snapshot = ProjectRecord(
-        project_root=context.project_root if context else record.file_path.parent,
+        project_root=context.project_root if context else file_path.parent,
         project_name="snapshot",
         modules=[*modules, record],
     )
-    apply_project_passes(snapshot, exception_analysis_depth=config.exception_analysis_depth)
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        snapshot_path = Path(tmp_dir) / file_path.name
+        snapshot_path.write_bytes(content.encode("utf-8"))
+        _replace_snapshot_paths(snapshot, record.file_path, snapshot_path)
+        try:
+            apply_project_passes(snapshot, exception_analysis_depth=config.exception_analysis_depth)
+        finally:
+            _replace_snapshot_paths(snapshot, snapshot_path, file_path)
     return snapshot
+
+
+def _replace_snapshot_paths(project: ProjectRecord, source: Path, destination: Path) -> None:
+    """Retarget only the snapshot's records, including inherited method copies, without changing their identities."""
+    for module in project.modules:
+        records = [module, *module.functions]
+        for class_ in module.classes:
+            records.extend((class_, *class_.methods, *class_.inherited_methods))
+        for record in records:
+            if record.file_path == source:
+                record.file_path = destination
 
 
 def base_diagnostics(  # noqa: PLR0913 - revision, policy and shared analysis context.
@@ -2088,8 +2119,17 @@ def base_diagnostics(  # noqa: PLR0913 - revision, policy and shared analysis co
         else None
     )
     if record is None:
-        analysis_project = _enrich_snapshot(snapshot.record, config)
-        record = snapshot.record
+        if snapshot.content is None:
+            logger.warning("Base source unavailable for snapshot enrichment: %s", snapshot.relative_path)
+            return None
+        record = deepcopy(snapshot.record)
+        analysis_project = _enrich_snapshot(
+            record,
+            config,
+            ProjectRecord(project_root=project_root, project_name="snapshot"),
+            content=snapshot.content,
+            file_path=file.resolve(),
+        )
     return produce_diagnostics(record, config, file=snapshot.relative_path, analysis_project=analysis_project)
 
 
@@ -2226,7 +2266,11 @@ def _base_snapshot_or_none(
             snapshot = (
                 None
                 if content is None
-                else BaseSnapshot(relative_path=relative_path, record=_extract_module_record_snapshot(content, relative_path))
+                else BaseSnapshot(
+                    relative_path=relative_path,
+                    record=_extract_module_record_snapshot(content, relative_path),
+                    content=content,
+                )
             )
 
     if snapshot_cache is not None:

@@ -84,6 +84,14 @@ documentation debt stays out of the way.
 4. Compare code facts with the documentation contract.
 5. Emit direct diagnostics and, when enabled, the BASE-to-HEAD DIA report.
 
+When validating source supplied in memory, Check keeps the same content available
+in a private temporary file throughout static project enrichment. Call relationships,
+exception propagation and import usage therefore describe the candidate, even when
+docstring edits shift later definitions. Logical record paths are restored before
+diagnostics are produced, without writing the candidate to the checkout or mutating
+the supplied analysis context. Cached BASE snapshots retain their complete Git source
+for deferred enrichment after the initial extraction temporary has been removed.
+
 ## Quick Start: Python MVP
 
 ### GitHub Actions

@@ -2,6 +2,15 @@
 
 Notable user-facing changes for DocMeThis Check.
 
+## [Unreleased]
+
+### Fixed
+
+- In-memory candidate validation now rebuilds callgraph and import facts from the
+  candidate source, preventing false `DMT-4002` findings after docstring line shifts.
+- Deferred BASE diagnostics retain their Git source and preserve cached raw records
+  while rebuilding exception facts.
+
 ## [0.1.2] - 2026-10-20
 
 ### Added
