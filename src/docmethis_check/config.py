@@ -21,7 +21,14 @@ from docmethis_verify.validation import (
 )
 from docmethis_verify.verification.forbidden_terms import load_forbidden_terms
 
-from docmethis_check.models import AnnotationPlacement, CheckMode, MethodExceptionContract, OnMissingBase, SymbolKind
+from docmethis_check.models import (
+    AnnotationPlacement,
+    CheckMode,
+    DecoratorPolicy,
+    MethodExceptionContract,
+    OnMissingBase,
+    SymbolKind,
+)
 
 if TYPE_CHECKING:
     from docmethis_check.models import Severity
@@ -42,6 +49,7 @@ _CHECK_OPTION_KEYS = frozenset(
         "annotation-placement",
         "base-ref",
         "check-mode",
+        "decorator-policy",
         "dia",
         "dia-exclude-paths",
         "exclude-paths",
@@ -248,6 +256,8 @@ class CheckConfig:
         Terms forbidden in the docstring.
     method_exception_contract : MethodExceptionContract
         Documentation owner for exceptions exposed by class methods.
+    decorator_policy : DecoratorPolicy
+        Compare exposed facts conservatively or select the explicit source contract.
     exclude_paths : tuple[str, ...]
         Project-relative files or directory prefixes excluded from Check and DIA.
     dia_exclude_paths : tuple[str, ...]
@@ -284,6 +294,7 @@ class CheckConfig:
     dia: bool = True
     forbidden_terms: tuple[str, ...] = ()
     method_exception_contract: MethodExceptionContract = MethodExceptionContract.CALLABLE
+    decorator_policy: DecoratorPolicy = DecoratorPolicy.CONSERVATIVE
     exclude_paths: tuple[str, ...] = ()
     dia_exclude_paths: tuple[str, ...] = ()
     exception_analysis_depth: int = 2
@@ -318,6 +329,11 @@ class CheckConfig:
             field="method_exception_contract",
         )
         object.__setattr__(self, "method_exception_contract", method_exception_contract)
+        object.__setattr__(
+            self,
+            "decorator_policy",
+            normalize_str_enum_value(value=self.decorator_policy, enum_type=DecoratorPolicy, field="decorator_policy"),
+        )
         dynamic_type_check(
             value=self.include_visibility,
             expected_type=Visibility,
@@ -388,6 +404,7 @@ def load_check_config(  # noqa: C901, PLR0912, PLR0913
     annotation_placement: str | None = None,
     on_missing_base: str | None = None,
     method_exception_contract: str | None = None,
+    decorator_policy: str | None = None,
     dia: bool | None = None,
     no_cache: bool | None = None,
     exclude_paths: tuple[str, ...] | None = None,
@@ -433,6 +450,8 @@ def load_check_config(  # noqa: C901, PLR0912, PLR0913
     method_exception_contract : str | None = None
         Selects whether class-method exceptions are documented on each callable or in a class-level aggregate. When ``None``, the
         value from ``pyproject.toml`` is used.
+    decorator_policy : str | None = None
+        Override conservative absence checks with the explicit source contract, or use the configured policy when None.
     dia : bool | None = None
         Whether to enable diagnostic annotations (dia). When set to True, diagnostic annotations are enabled; when False, they are
         disabled. If None, the value from the configuration file is used.
@@ -479,6 +498,7 @@ def load_check_config(  # noqa: C901, PLR0912, PLR0913
             enum_type=MethodExceptionContract,
             default=MethodExceptionContract.CALLABLE,
         ),
+        decorator_policy=_read_enum(section, "decorator-policy", enum_type=DecoratorPolicy, default=DecoratorPolicy.CONSERVATIVE),
         dia=_read_bool(section, "dia", default=True),
         forbidden_terms=_load_forbidden_terms(root),
         exclude_paths=_read_path_filters(section, "exclude-paths"),
@@ -526,6 +546,9 @@ def load_check_config(  # noqa: C901, PLR0912, PLR0913
                 field="tool.docmethis.check.method-exception-contract",
             ),
         )
+
+    if decorator_policy is not None:
+        config = replace(config, decorator_policy=decorator_policy)
 
     if dia is not None:
         config = replace(config, dia=dia)

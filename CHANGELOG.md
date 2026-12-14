@@ -4,8 +4,15 @@ Notable user-facing changes for DocMeThis Check.
 
 ## [Unreleased]
 
+### Added
+
+- `decorator-policy = "conservative" | "explicit"` selects the documentary
+  absence contract in TOML, Python configuration and CLI without changing Extract facts.
+
 ### Fixed
 
+- The conservative default keeps parameter ghosts indeterminate for opaque
+  decorated signatures, while preserving independent format and vocabulary checks.
 - Direct `DMT-4001` findings now retain resolved propagated exceptions within the
   configured documentary depth, matching Verify instead of applying an obsolete provenance filter.
 - In-memory candidate validation now rebuilds callgraph and import facts from the

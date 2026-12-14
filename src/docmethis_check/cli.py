@@ -197,6 +197,12 @@ def create_parser() -> argparse.ArgumentParser:
         help="Exception documentation owner: callable or class_aggregate (default: callable)",
     )
     policy_group.add_argument(
+        "--decorator-policy",
+        choices=("conservative", "explicit"),
+        default=None,
+        help="Document exposed facts conservatively or explicit source declarations (default: conservative)",
+    )
+    policy_group.add_argument(
         "--profile",
         type=str,
         choices=("loose", "standard", "strict"),
@@ -286,6 +292,7 @@ def main(argv: list[str] | None = None) -> int:
             annotation_placement=args.annotation_placement,
             on_missing_base=args.on_missing_base,
             method_exception_contract=args.method_exception_contract,
+            decorator_policy=args.decorator_policy,
             dia=args.dia,
             no_cache=args.no_cache,
             exclude_paths=exclude_paths,

@@ -282,6 +282,16 @@ class can therefore be selected as the owner of a private documented attribute
 when only private visibility is enabled. Neither these filters nor accessor
 selection erase members from Extract's existence inventory.
 
+`decorator-policy = "conservative"` keeps `DMT-2002` indeterminate for opaque
+decorated signatures and `DMT-5102` indeterminate for incomplete effective member
+inventories. With `decorator-policy = "explicit"`, these absence claims refer to
+source declarations rather than decorator-transformed runtime interfaces. A
+decorated class can therefore have source-scoped `DMT-5102` findings while its
+unchanged Extract `effective_attribute_inventory` is still None. The finding's
+owner, entry identity, source span and docstring hash retain the same JSON v1
+contract. Unknown source ancestry or incomplete declaration data do not authorize
+a guessed absence comparison.
+
 C12 covers only the existing `Parameters`, `Returns`, `Raises` and `Attributes`
 verification surfaces. Recognizing a `Methods`, `Yields`, `Other Parameters` or
 `See Also` heading does not provide semantic verification of that section.

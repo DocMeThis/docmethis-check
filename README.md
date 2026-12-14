@@ -155,6 +155,31 @@ Delegating a local raise to a direct helper does not invalidate its existing
 documentation at the default documentary depth. Known exceptions beyond the
 documentary limit are DMT-4002 candidates even though they remain AST facts.
 
+Decorator handling is a separate documentary choice:
+
+```toml
+[tool.docmethis.check]
+decorator-policy = "explicit"
+```
+
+- `conservative` (default): parameter absence is indeterminate when an opaque
+  decorator makes the exposed signature unknown. Attribute ghosts still require
+  a complete effective inventory. This intentionally stops the previous overly
+  affirmative `DMT-2002` findings on opaque decorated functions.
+- `explicit`: compare parameter names to source signatures and Attributes claims
+  to source declarations. Names supplied only by decorators are outside this
+  documentary contract, including decorator-generated dataclass members.
+
+The explicit inventory includes named class declarations, methods/properties,
+literal receiver writes and literal slots, plus resolved source ancestors.
+Unknown ancestry, unavailable source and computed slots stay indeterminate;
+an unknown inventory is never treated as empty. Check reads the supplied source
+records and leaves their descriptive inventories unchanged. Verify's existing
+comparison is applied to a private documentary view. Format, vocabulary and
+independent positive source checks remain active in both modes. The same choice
+applies to BASE/HEAD and in-memory candidate diagnostics; CLI can override it with
+`--decorator-policy conservative|explicit`.
+
 The Check CLI requires Python 3.12+ and Git. The inspected project does not
 need to declare the same Python version, but its source must parse with the
 Python grammar of the interpreter running Check.

@@ -416,6 +416,26 @@ Choose where source annotations and text frames point:
 This option changes the location shown to a developer; it does not change the
 finding, its severity, or the exit status.
 
+### `decorator-policy`
+
+Select the documentary contract independently of decorator implementation details:
+
+- `conservative` (default): unknown decorator effects do not prove a parameter
+  ghost. Attribute absence requires Extract's complete effective inventory.
+- `explicit`: use source signatures and declared members, excluding additions
+  made only by decorators. Source initializers may be checked even when an opaque
+  class decorator leaves the exposed inventory unknown.
+
+Configure `decorator-policy = "explicit"` in `[tool.docmethis.check]` or override
+it with `--decorator-policy explicit`. Other values and non-string values are
+rejected. Source members include annotations, named bindings, methods/properties,
+receiver assignments and literal slots, including resolved source inheritance.
+Unresolved parents, unavailable method source or computed slots remain unknown.
+These are documentary views, not mutations of Extract's runtime inventories.
+Visibility and accessor selections remain independent; format and vocabulary
+checks are not disabled on decorated symbols. Fix revalidates the same policy
+before removing an entry from an existing docstring.
+
 ### `method-exception-contract`
 
 Choose where exceptions exposed by class methods are documented:

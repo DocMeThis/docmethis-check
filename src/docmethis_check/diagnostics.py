@@ -78,8 +78,9 @@ from docmethis_verify.verification.structural import verify_parameters_ghosts
 from docmethis_verify.verification.verifier import verify as verify_docstring
 
 from docmethis_check.docstring_locations import ghost_docstring_location
+from docmethis_check.documentary_scope import documentary_attribute_inventory, parameter_absence_is_known
 from docmethis_check.git_diff import git_executable
-from docmethis_check.models import CheckEntry, MethodExceptionContract, Severity, SymbolKind
+from docmethis_check.models import CheckEntry, DecoratorPolicy, MethodExceptionContract, Severity, SymbolKind
 
 logger = logging.getLogger(__name__)
 
@@ -94,6 +95,8 @@ __all__ = [
     "diagnostics_for_function",
     "diagnostics_for_module",
     "documentable_class_exceptions",
+    "documentary_attribute_inventory",
+    "parameter_absence_is_known",
     "produce_diagnostics",
 ]
 
@@ -975,7 +978,9 @@ def _class_has_selected_attribute_docs(docstring: str | None, visibility: Visibi
     )
 
 
-def _class_lineage(class_record: ClassRecord, class_index: dict[str, ClassRecord]) -> list[ClassRecord] | None:
+def _class_lineage(
+    class_record: ClassRecord, class_index: dict[str, ClassRecord], *, require_inventory: bool = True
+) -> list[ClassRecord] | None:
     """Resolve the complete source lineage without treating an external MRO leaf as known.
 
     Parameters
@@ -984,6 +989,8 @@ def _class_lineage(class_record: ClassRecord, class_index: dict[str, ClassRecord
         Owner whose source hierarchy is resolved.
     class_index : dict[str, ClassRecord]
         Qualified class names mapped to records from the same project snapshot.
+    require_inventory : bool
+        Require complete exposed inventories unless the caller selects source declarations explicitly.
 
     Returns
     -------
@@ -1004,13 +1011,15 @@ def _class_lineage(class_record: ClassRecord, class_index: dict[str, ClassRecord
         if name == "object":
             continue
         owner = class_record if name == class_record.qualified_name else class_index.get(name)
-        if owner is None or owner.attribute_inventory is None:
+        if owner is None or (require_inventory and owner.attribute_inventory is None):
             return None
         result.append(owner)
     return result
 
 
-def _class_constructor(class_record: ClassRecord, class_index: dict[str, ClassRecord]) -> FunctionRecord | None:
+def _class_constructor(
+    class_record: ClassRecord, class_index: dict[str, ClassRecord], *, explicit: bool = False
+) -> FunctionRecord | None:
     """Select a source __init__ only when no unknown binding precedes it in the MRO.
 
     Parameters
@@ -1019,6 +1028,8 @@ def _class_constructor(class_record: ClassRecord, class_index: dict[str, ClassRe
         Class whose effective initializer signature is requested.
     class_index : dict[str, ClassRecord]
         Matching project classes used to resolve inherited bindings and allocation behavior.
+    explicit : bool
+        Compare a source initializer even when decorators leave the exposed inventory unknown.
 
     Returns
     -------
@@ -1027,7 +1038,7 @@ def _class_constructor(class_record: ClassRecord, class_index: dict[str, ClassRe
         prevent a supported comparison.
 
     """
-    lineage = _class_lineage(class_record, class_index)
+    lineage = _class_lineage(class_record, class_index, require_inventory=not explicit)
     if lineage is None:
         return None
 
@@ -1175,10 +1186,25 @@ def _add_class_ghosts(parsed: object, emission: _ClassDiagnosticEmissionContext,
         function_record=emission.class_record,
         exception_documentation_depth=emission.config.exception_documentation_depth,
     )
-    errors = verify_attributes_ghosts(request)
+    inventory = documentary_attribute_inventory(emission.class_record, emission.config, class_index=class_index)
+    # This private comparison view is not an assertion about Extract's effective runtime inventory.
+    errors = (
+        verify_attributes_ghosts(
+            replace(request, function_record=replace(emission.class_record, effective_attribute_inventory=list(inventory)))
+        )
+        if inventory is not None
+        else []
+    )
+    if emission.config.decorator_policy is DecoratorPolicy.EXPLICIT:
+        errors = [
+            replace(error, detail=f"attribute '{error.attribute_name}' is absent from explicit source declarations")
+            for error in errors
+        ]
     if emission.visibility in emission.config.include_visibility:
-        constructor = _class_constructor(emission.class_record, class_index)
-        if constructor is not None:
+        constructor = _class_constructor(
+            emission.class_record, class_index, explicit=emission.config.decorator_policy is DecoratorPolicy.EXPLICIT
+        )
+        if constructor is not None and parameter_absence_is_known(constructor, emission.config):
             errors.extend(verify_parameters_ghosts(replace(request, function_record=constructor)))
         errors.extend(verify_raises_ghosts(request, class_exceptions=_class_exception_scope(emission, class_index)))
     for error in errors:
@@ -1499,6 +1525,10 @@ def diagnostics_for_function(
         corrected_sections=corrected_sections,
     )
     verification_errors = response.errors
+    if not parameter_absence_is_known(func, config, module_record=module_record):
+        verification_errors = tuple(
+            error for error in verification_errors if error.error_type is not VerificationErrorType.PARAMETER_GHOST
+        )
     if _class_aggregate_exception_contract(func, config):
         verification_errors = tuple(
             error

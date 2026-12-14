@@ -63,6 +63,22 @@ class OnMissingBase(StrEnum):
     FAIL = "fail"
 
 
+class DecoratorPolicy(StrEnum):
+    """Documentary contract selected for potentially transformed declarations.
+
+    Attributes
+    ----------
+    CONSERVATIVE : str
+        Keep absence indeterminate when the exposed interface is not established.
+    EXPLICIT : str
+        Compare documentation to explicit source declarations only.
+
+    """
+
+    CONSERVATIVE = "conservative"
+    EXPLICIT = "explicit"
+
+
 class MethodExceptionContract(StrEnum):
     """Documentation owner for exceptions exposed by class methods."""
 
