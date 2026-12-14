@@ -22,7 +22,19 @@ __all__ = ["documentary_attribute_inventory", "parameter_absence_is_known"]
 
 
 def _class_node(record: ClassRecord) -> ast.ClassDef | None:
-    """Parse the class skeleton supplied by Extract without reopening the checkout."""
+    """Parse the class skeleton supplied by Extract without reopening the checkout.
+
+    Parameters
+    ----------
+    record : ClassRecord
+        Extracted class whose source skeleton is parsed.
+
+    Returns
+    -------
+    ast.ClassDef | None
+        Top-level class node, or None when its source is unavailable or invalid.
+
+    """
     if not isinstance(record.source_code, str):
         return None
     try:
@@ -81,7 +93,19 @@ def parameter_absence_is_known(record: FunctionRecord, config: CheckConfig, *, m
 
 
 def _instance_declarations(record: ClassRecord) -> set[str] | None:
-    """Collect literal receiver writes, including unpacked targets, without executing methods or entering closures."""
+    """Collect literal receiver writes without executing methods or entering closures.
+
+    Parameters
+    ----------
+    record : ClassRecord
+        Class whose available method bodies are inspected for receiver assignments.
+
+    Returns
+    -------
+    set[str] | None
+        Assigned attribute names, or None when any method source cannot be inspected.
+
+    """
     names: set[str] = set()
     for method in record.methods:
         if not isinstance(method.source_code, str) or method.signature is None:
@@ -112,7 +136,19 @@ def _instance_declarations(record: ClassRecord) -> set[str] | None:
 
 
 def _literal_slot_declarations(node: ast.ClassDef) -> set[str] | None:
-    """Collect explicit literal slots without treating a computed slot inventory as empty."""
+    """Collect explicit literal slots without treating a computed inventory as empty.
+
+    Parameters
+    ----------
+    node : ast.ClassDef
+        Class syntax whose ``__slots__`` declarations are inspected.
+
+    Returns
+    -------
+    set[str] | None
+        Literal slot names, or None when a slot declaration is computed or invalid.
+
+    """
     names: set[str] = set()
     statements = list(node.body)
     while statements:
@@ -141,7 +177,19 @@ def _literal_slot_declarations(node: ast.ClassDef) -> set[str] | None:
 
 
 def _local_declarations(record: ClassRecord) -> set[str] | None:
-    """Use Python's symbol tables for named class declarations and literal slots."""
+    """Collect local source declarations using symbol tables and literal slot evidence.
+
+    Parameters
+    ----------
+    record : ClassRecord
+        Class whose source declarations and method receiver writes are inspected.
+
+    Returns
+    -------
+    set[str] | None
+        Declared member names, or None when the source evidence is incomplete.
+
+    """
     node = _class_node(record)
     if node is None:
         return None

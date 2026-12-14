@@ -2029,9 +2029,10 @@ def _enrich_snapshot(
         module) and project root are copied into the snapshot. If ``None``, the snapshot is constructed using only the target
         record and its parent directory as the root.
     content : str
-        Complete source matching the record's positions, kept on disk privately throughout all project passes.
+        Complete source matching the record's positions. It is written to a private temporary file for project passes and removed
+        afterward; the caller's source is not modified.
     file_path : Path
-        Logical source path restored on the target records after enrichment.
+        Logical source path restored on target records after enrichment; the file itself is not opened for writing.
 
     Returns
     -------
@@ -2059,7 +2060,18 @@ def _enrich_snapshot(
 
 
 def _replace_snapshot_paths(project: ProjectRecord, source: Path, destination: Path) -> None:
-    """Retarget only the snapshot's records, including inherited method copies, without changing their identities."""
+    """Retarget snapshot record paths, including inherited method copies, without changing their identities.
+
+    Parameters
+    ----------
+    project : ProjectRecord
+        In-memory snapshot whose module, class and function paths are updated.
+    source : Path
+        Current path value to replace.
+    destination : Path
+        Replacement path stored on matching records.
+
+    """
     for module in project.modules:
         records = [module, *module.functions]
         for class_ in module.classes:
